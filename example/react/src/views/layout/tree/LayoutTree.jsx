@@ -3,7 +3,7 @@ import { exampleData, fetchMessages } from '@/_data/example-data.js';
 import "@ninebone/datagrid";
 
 const Overview = () => {
-	const DATA_CNT = 100;
+	const DATA_CNT = 1_000;
 	const tableRef = useRef(null);
 
 	const selectList = (params = {}) => {

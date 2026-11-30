@@ -4,7 +4,7 @@ import "@ninebone/datagrid";
 import { NINE_TABLE } from "@ninebone/datagrid";
 
 const Overview = () => {
-	const DATA_CNT = 100000;
+	const DATA_CNT = 100_000;
 	const tableRef = useRef(null);
 	const [columns, setColumns] = useState([]);
 	const [searchCol, setSearchCol] = useState('');
@@ -14,18 +14,15 @@ const Overview = () => {
 	const [filterMode, setFilterMode] = useState('normal');
 	const [exprQuery, setExprQuery] = useState('data.REC1 === 50 || data.REC2 === 50');
 
-	const selectList = (params = {}) => {
-		tableRef.current.loading = true;
-
+	const selectList = async (params = {}) => {
 		tableRef.current.addEventListener(NINE_TABLE.EVENT.ROW_ADDED, (e) => {
 			const fields = tableRef.current.fields.get();
 			setColumns(fields);
 			setSearchCol(fields[0]);
 		});
 
-		setTimeout(() => {
-			tableRef.current.data.set(exampleData.generateRandomData(DATA_CNT));
-		});
+		const rows = await exampleData.loadJsonData('/data/json/example-data.json', { limit: DATA_CNT });
+		tableRef.current.data.set(rows);
 	};
 
 	const handleSearchChange = (e) => {

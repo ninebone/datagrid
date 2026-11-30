@@ -17,6 +17,7 @@ nine.setup({
     },
     "nine-table": {
         cssFile: withBase('/css/nine-table/nine-table.css'),
+        pdfFont: withBase('/fonts/NanumGothic-Regular.ttf'),
     },
 });
 
