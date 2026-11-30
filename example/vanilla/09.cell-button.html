@@ -95,11 +95,9 @@
 
     const grd = document.querySelector("nine-table");
 
-    grd.addEventListener("load", () => {
-        grd.loading = true;
-        setTimeout( () => {
-            grd.data.set(exampleData.generateRandomData(DATA_CNT));
-        });
+    grd.addEventListener("load", async () => {
+        const rows = await exampleData.loadJsonData('/datagrid/example/vanilla/_data/json/example-data.json', { limit: DATA_CNT });
+		grd.data.set(rows);
     });
 
 </script>

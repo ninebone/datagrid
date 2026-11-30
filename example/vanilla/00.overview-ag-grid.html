@@ -10,10 +10,10 @@
 </head>
 <body style="font-family: sans-serif; margin: 16px;">
 <h1>AG Grid Overview Example</h1>
-<div id="myGrid" style="height: 620px; width: 100%;"></div>
+<div id="myGrid" style="height: 820px; width: 100%;"></div>
 
 <script>
-    const DATA_CNT = 1000000;
+    const DATA_CNT = 1_000_000;
 
     const renderers = {
         image: (p) => p.value
@@ -73,7 +73,7 @@
             headerCheckboxSelection: true
         },
         { field: "NAME", headerName: "Name", width: 110, pinned: "left", editable: (p) => (p.data?.REC1 ?? 0) > 30 },
-        { field: "PIC", headerName: "Image", width: 70, cellRenderer: renderers.image },
+        { field: "PIC", headerName: "Image", width: 70 },
         { headerName: "Avg Expr", width: 150, valueGetter: (p) => p.data, cellRenderer: renderers.summary },
         {
             field: "DEPART",
@@ -118,10 +118,11 @@
     const gridDiv = document.getElementById("myGrid");
     const api = agGrid.createGrid(gridDiv, gridOptions);
 
-    setTimeout(() => {
-        const rows = exampleData.generateRandomData(DATA_CNT);
-        api.setGridOption("rowData", rows);
-    }, 0);
+    const selectList = async () => {
+        const rows = await exampleData.loadJsonData('/datagrid/example/vanilla/_data/json/example-data.json', { limit: DATA_CNT });
+		api.setGridOption("rowData", rows);
+    };
+    selectList();
 </script>
 </body>
 </html>
