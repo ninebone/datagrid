@@ -233,9 +233,9 @@ export class Tree {
 				// 현재는 부모가 없으면 Root로 들어가므로 맨 앞에 쏟아졌던 것입니다.
 
 				// 만약 빈 값인 행들을 트리의 최상위로 올리고 싶지 않다면 여기서 필터링할 수 있습니다.
-				if (idIdx >= 0 && record.v && record.v[idIdx] !== '') {
+				//if (idIdx >= 0 && record.v && record.v[idIdx] !== '') {
 					roots.push(node);
-				}
+				//}
 			}
 		});
 

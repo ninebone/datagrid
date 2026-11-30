@@ -507,14 +507,12 @@ export class ColResizer {
 
 
 export class ColResizerPanel extends HTMLElement {
-    #target;
 
     constructor() {
         super();
     }
 
     connectedCallback() {
-
         this.#renderer();
     }
 

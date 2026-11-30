@@ -140,9 +140,6 @@ export class NineTableFilterPanel extends HTMLElement {
 
 				this.#loadVirtualFilterItems();
 
-				//if (this.#view.rowManager) {
-				//this.#view.rowManager.scrollToDataRow(0);
-				//}
 				searchBox.focus({preventScroll: true});
 			} catch (error) {
 				trace.log(error);

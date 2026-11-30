@@ -1,4 +1,4 @@
-import { trace as traceOrigin } from '@ninebone/util';
+import { trace as traceOrigin } from '@ninebone/core';
 
 export class Trace extends traceOrigin.constructor {
     constructor() {

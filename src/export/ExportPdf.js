@@ -1,8 +1,8 @@
-import { trace } from "@nopeer";
 import { buildExportFileName } from "./TableExportExtractor.js";
 
 export class ExportPdf {
     #host;
+    #sheet;
     #maxSafeRows;
 
     constructor(host, { maxSafeRows = 2500 } = {}) {
@@ -11,117 +11,385 @@ export class ExportPdf {
     }
 
     export = async (options = {}, extractSheetModel, progress = null) => {
-        const allSheets = Array.from(this.#host.shadowRoot?.querySelectorAll("nine-table-sheet") || []);
-        const activeSheet = allSheets.find((s) => s.classList.contains("active")) || allSheets[0];
-
-        if (!activeSheet) {
-            await nine.alert("No sheets available to export.");
+        let jsPDF, html2canvas;
+        try {
+            const [jspdfMod, html2canvasMod] = await Promise.all([
+                import("jspdf"),
+                import("html2canvas"),
+            ]);
+            jsPDF = jspdfMod.jsPDF || jspdfMod.default;
+            html2canvas = html2canvasMod.default || html2canvasMod;
+        } catch (e) {
+            console.error("PDF export dependency load error:", e);
+            await nine.alert(
+                "The jspdf or html2canvas package is not installed.\nInstall command: npm i jspdf html2canvas"
+            );
             return;
         }
 
-        const sheets = [activeSheet];
-        const targetRowCount = activeSheet.view?.count?.() ?? activeSheet.view?.getArray?.()?.length ?? 0;
+        const sheets = Array.from(this.#host.shadowRoot?.querySelectorAll("nine-table-sheet") || []);
+        const sheet = sheets.find((s) => s.classList.contains("active")) || sheets[0];
 
-        if (targetRowCount > this.#maxSafeRows) {
+        if (!sheet) {
+            progress?.hide();
+            await nine.alert("No sheet available to export.");
+            return;
+        }
+
+        this.#sheet = sheet;
+
+        const rowCount = sheet.view?.count?.() ?? sheet.view?.getArray?.()?.length ?? 0;
+
+        if (rowCount > this.#maxSafeRows) {
             const proceed = await nine.confirm(
-                `There are ${targetRowCount.toLocaleString()} rows of data.\nPrinting more than ${this.#maxSafeRows.toLocaleString()} rows as PDF may slow down or freeze the browser. Do you want to continue?`
+                `There are ${rowCount.toLocaleString()} rows of data.\nExporting more than ${this.#maxSafeRows.toLocaleString()} rows as PDF may slow down or freeze the browser. Do you want to continue?`
             );
             if (!proceed) return;
         }
 
-        // 비동기 처리 전에 새 창을 먼저 확보 (팝업 차단 방지)
-        // Open a new window before async processing to prevent popup blocking
-        const printWin = window.open("", "_blank", "width=1100,height=800,scrollbars=yes,resizable=yes");
-        if (printWin) {
-            printWin.document.open();
-            printWin.document.write(`
-                <!DOCTYPE html>
-                <html><head><meta charset="utf-8" /><title>Preparing PDF...</title></head>
-                <body style="font-family:sans-serif;padding:24px;color:#475569;">Generating print document...</body>
-                </html>
-            `);
-            printWin.document.close();
-        }
+        const showProgress = rowCount > 100;
+        const orientation = options.pdfOrientation === "portrait" ? "portrait" : "landscape";
+        const doc = new jsPDF({
+            orientation,
+            unit: "pt",
+            format: "a4",
+        });
 
-        const showProgress = targetRowCount > 500;
-        if (showProgress) {
-            progress?.show(sheets.length, "preparing PDF...", 1);
-        }
+        const pageWidth = doc.internal.pageSize.getWidth();
+        const pageHeight = doc.internal.pageSize.getHeight();
+        const margin = 24;
+        const contentWidthPt = pageWidth - margin * 2;
+        const contentHeightPt = pageHeight - margin * 2;
 
-        const sheetSections = [];
-        for (let i = 0; i < sheets.length; i++) {
-            const sheet = sheets[i];
-            const sheetId = sheet.getAttribute("data-sheet-id") || `Sheet${i + 1}`;
+        const renderWidthPx = orientation === "landscape" ? 1120 : 794;
+        const pxPerPt = renderWidthPx / contentWidthPt;
+        const maxPageHeightPx = Math.floor(contentHeightPt * pxPerPt);
+
+        const { host: sandboxHost, stage: sandbox } = this.#createSandbox(renderWidthPx);
+        document.body.appendChild(sandboxHost);
+
+        try {
+            const sheetId = sheet.getAttribute("data-sheet-id") || "Sheet1";
             const viewItems = sheet.view?.getArray?.() || [];
 
             if (showProgress) {
-                progress?.show(sheets.length, `processing [${sheetId}]... (${i + 1} / ${sheets.length})`, i + 1);
-                progress?.update(i + 1, sheets.length, `processing [${sheetId}]... (${i + 1} / ${sheets.length})`);
-                await new Promise((resolve) => setTimeout(resolve, 0));
+                progress?.show(Math.max(1, viewItems.length), `extracting [${sheetId}]...`);
+                await this.#yieldToMain();
             }
+
+            const includeFooter =
+                options.includeFooter !== undefined
+                    ? Boolean(options.includeFooter)
+                    : this.#host.getAttribute("show-footer") === "true";
 
             const model = await extractSheetModel(sheet, viewItems, {
                 ...options,
-                excelMode: "expr",
+                excelMode: options.excelMode || "expr",
                 preserveHtml: true,
+                includeFooter,
             });
-            if (!model) continue;
 
-            sheetSections.push(this.#renderSheetSection(model, i, sheets.length > 1, options));
+            if (!model) {
+                progress?.hide();
+                await nine.alert("No sheet available to export.");
+                return;
+            }
+
+            await this.#renderSheetToPdf(doc, html2canvas, sandbox, model, {
+                applyHeader: options.applyHeader !== false,
+                orientation,
+                margin,
+                contentWidthPt,
+                maxPageHeightPx,
+                showProgress,
+                progress,
+                totalDataCount: viewItems.length,
+            });
+
+            if (showProgress) {
+                progress?.update(rowCount, rowCount, "downloading PDF...");
+                await this.#yieldToMain();
+            }
+
+            const fileName = buildExportFileName(this.#host, "pdf", options);
+            doc.save(fileName);
+        } finally {
+            sandboxHost.remove();
+            setTimeout(() => {
+                progress?.hide();
+            }, 100);
         }
-
-        if (sheetSections.length === 0) {
-            progress?.hide();
-            if (printWin && !printWin.closed) printWin.close();
-            await nine.alert("No sheets available to export.");
-            return;
-        }
-
-        if (showProgress) {
-            progress?.update(sheets.length, sheets.length, "opening print dialog...");
-        }
-
-        const title = buildExportFileName(this.#host, "", options);
-        const orientation = options.pdfOrientation === "portrait" ? "portrait" : "landscape";
-        this.#openPrintWindow(title, orientation, sheetSections.join("\n"), progress, printWin);
     };
 
-    #renderSheetSection(model, sheetIndex, showTitle, options) {
+    async #renderSheetToPdf(
+        doc,
+        html2canvas,
+        sandbox,
+        model,
+        {
+            applyHeader,
+            orientation,
+            margin,
+            contentWidthPt,
+            maxPageHeightPx,
+            showProgress,
+            progress,
+            totalDataCount,
+        }
+    ) {
         const { sheetId, colWidths, headerRows, bodyRows, footerRows } = model;
+        const totalTrCount = bodyRows.length;
+        const trPerRecord = totalDataCount > 0 ? Math.max(1, Math.round(totalTrCount / totalDataCount)) : 1;
+        const ROW_BATCH = 120 * trPerRecord;
 
-        const colgroupHtml = colWidths.length
-            ? `<colgroup>${colWidths.map((w) => `<col style="width:${w}px;" />`).join("")}</colgroup>`
-            : "";
+        const hasRowIndicator = this.#hasRowIndicator();
+        const effectiveColWidths = hasRowIndicator ? [42, ...colWidths] : colWidths;
 
+        const colgroupHtml = this.#buildColgroupHtml(effectiveColWidths);
         const theadHtml = headerRows.length
-            ? `<thead>${headerRows.map((row) => this.#renderRowHtml(row, "th", options.applyHeader)).join("")}</thead>`
+            ? `<thead>${headerRows
+                  .map((row, rIdx) => {
+                      const prefix =
+                          hasRowIndicator && rIdx === 0
+                              ? `<th rowspan="${headerRows.length}" style="text-align:center;">No</th>`
+                              : "";
+                      return this.#renderRowHtml(row, "th", applyHeader, prefix);
+                  })
+                  .join("")}</thead>`
             : "";
-
-        const tbodyHtml = `<tbody>${bodyRows.map((row) => this.#renderRowHtml(row, "td")).join("")}</tbody>`;
-
         const tfootHtml = footerRows.length
-            ? `<tfoot>${footerRows.map((row) => this.#renderRowHtml(row, "td", options.applyHeader)).join("")}</tfoot>`
+            ? `<tfoot>${footerRows
+                  .map((row, rIdx) => {
+                      const prefix =
+                          hasRowIndicator && rIdx === 0
+                              ? `<td rowspan="${footerRows.length}" style="text-align:center;"></td>`
+                              : "";
+                      return this.#renderRowHtml(row, "td", applyHeader, prefix);
+                  })
+                  .join("")}</tfoot>`
             : "";
 
-        return `
-            <section class="sheet-section ${sheetIndex > 0 ? "page-break" : ""}">
-                ${showTitle ? `<div class="sheet-title">${this.#escapeHtml(sheetId)}</div>` : ""}
+        const ignoreOutsideSandbox = (el) =>
+            el !== document.documentElement &&
+            el !== document.body &&
+            el.id !== "nine-pdf-sandbox" &&
+            !el.closest?.("#nine-pdf-sandbox");
+
+        let isFirstPage = true;
+        let start = 0;
+
+        do {
+            let end = Math.min(start + ROW_BATCH, totalTrCount);
+            while (end < totalTrCount && this.#hasOpenRowSpan(bodyRows, start, end)) {
+                end++;
+            }
+
+            const batchRows = bodyRows.slice(start, end);
+            const isLastBatch = end >= totalTrCount;
+
+            const tbodyHtml = `<tbody>${batchRows
+                .map((row, idx) => {
+                    const trGlobalIdx = start + idx;
+                    const subRowIdx = trGlobalIdx % trPerRecord;
+                    const displayRowNum = Math.floor(trGlobalIdx / trPerRecord) + 1;
+                    const isGroupRow = Boolean(row.isGroup);
+
+                    let prefix = "";
+                    if (hasRowIndicator) {
+                        if (isGroupRow) {
+                            prefix = `<td></td>`;
+                        } else if (subRowIdx === 0) {
+                            const rsAttr = trPerRecord > 1 ? ` rowspan="${trPerRecord}"` : "";
+                            prefix = `<td${rsAttr} style="text-align:center;">${displayRowNum.toLocaleString()}</td>`;
+                        }
+                    }
+
+                    return this.#renderRowHtml(row, "td", true, prefix);
+                })
+                .join("")}</tbody>`;
+
+            sandbox.innerHTML = `
+                <div class="measure-root">
+                    <table>
+                        ${colgroupHtml}
+                        ${theadHtml}
+                        ${tbodyHtml}
+                        ${isLastBatch ? tfootHtml : ""}
+                    </table>
+                </div>
+            `;
+
+            await this.#waitForMedia(sandbox);
+
+            const pageSlices = this.#sliceIntoPageTables(sandbox, {
+                colgroupHtml,
+                theadHtml,
+                tfootHtml: isLastBatch ? tfootHtml : "",
+                maxPageHeightPx,
+            });
+
+            for (const sliceEl of pageSlices) {
+                sandbox.innerHTML = "";
+                sandbox.appendChild(sliceEl);
+
+                const canvas = await html2canvas(sliceEl, {
+                    scale: 1.5,
+                    useCORS: true,
+                    allowTaint: false,
+                    backgroundColor: "#ffffff",
+                    logging: false,
+                    ignoreElements: ignoreOutsideSandbox,
+                });
+
+                const imgData = canvas.toDataURL("image/jpeg", 0.85);
+                const imgHeightPt = (canvas.height / canvas.width) * contentWidthPt;
+
+                if (!isFirstPage) {
+                    doc.addPage("a4", orientation);
+                }
+                doc.addImage(imgData, "JPEG", margin, margin, contentWidthPt, imgHeightPt, undefined, "FAST");
+                isFirstPage = false;
+
+                canvas.width = 0;
+                canvas.height = 0;
+            }
+
+            sandbox.innerHTML = "";
+
+            if (showProgress && totalDataCount > 0) {
+                const processedData = isLastBatch
+                    ? totalDataCount
+                    : Math.min(totalDataCount, Math.max(1, Math.round((end / totalTrCount) * totalDataCount)));
+
+                progress?.update(
+                    processedData,
+                    totalDataCount,
+                    `rendering [${sheetId}]... ${processedData.toLocaleString()} / ${totalDataCount.toLocaleString()}`
+                );
+            }
+
+            start = end;
+            await this.#yieldToMain();
+        } while (start < totalTrCount);
+    }
+
+    #hasRowIndicator() {
+        const sourceTable = this.#sheet?.source?.table;
+        if (!sourceTable) return false;
+        return (
+            sourceTable.getAttribute("row-indicator") === "true" ||
+            this.#host.getAttribute("row-indicator") === "true"
+        );
+    }
+
+    #hasOpenRowSpan(bodyRows, start, end) {
+        for (let r = start; r < end; r++) {
+            const cells = bodyRows[r];
+            if (!cells) continue;
+            for (const c of cells) {
+                if (!c.skip && c.rowSpan > 1 && r + c.rowSpan > end) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    #sliceIntoPageTables(sandbox, { colgroupHtml, theadHtml, tfootHtml, maxPageHeightPx }) {
+        const measureRoot = sandbox.querySelector(".measure-root");
+        const theadEl = measureRoot?.querySelector("thead");
+        const tfootEl = measureRoot?.querySelector("tfoot");
+        const trEls = Array.from(measureRoot?.querySelectorAll("tbody > tr") || []);
+
+        const theadH = theadEl ? theadEl.offsetHeight : 0;
+        const tfootH = tfootEl ? tfootEl.offsetHeight : 0;
+
+        const recordBlocks = [];
+        let i = 0;
+        while (i < trEls.length) {
+            let span = 1;
+            for (let j = i; j < i + span && j < trEls.length; j++) {
+                const cells = Array.from(trEls[j].children);
+                for (const cell of cells) {
+                    const rs = parseInt(cell.getAttribute("rowspan") || "1", 10);
+                    if (rs > 1) {
+                        span = Math.max(span, (j - i) + rs);
+                    }
+                }
+            }
+
+            const blockTrs = trEls.slice(i, i + span);
+            const blockHeight = blockTrs.reduce((sum, tr) => sum + (tr.offsetHeight || 22), 0);
+            const blockHtml = blockTrs.map((tr) => tr.outerHTML).join("");
+
+            recordBlocks.push({ html: blockHtml, height: blockHeight });
+            i += span;
+        }
+
+        const pages = [];
+        let currentRowsHtml = [];
+        let currentHeight = theadH;
+
+        const flushPage = (includeFooter = false) => {
+            const wrapper = document.createElement("div");
+            wrapper.className = "pdf-page-slice";
+            wrapper.innerHTML = `
                 <table>
                     ${colgroupHtml}
                     ${theadHtml}
-                    ${tbodyHtml}
-                    ${tfootHtml}
+                    <tbody>${currentRowsHtml.join("")}</tbody>
+                    ${includeFooter ? tfootHtml : ""}
                 </table>
-            </section>
-        `;
+            `;
+            pages.push(wrapper);
+            currentRowsHtml = [];
+            currentHeight = theadH;
+        };
+
+        for (const block of recordBlocks) {
+            if (currentRowsHtml.length > 0 && currentHeight + block.height > maxPageHeightPx) {
+                flushPage(false);
+            }
+
+            currentRowsHtml.push(block.html);
+            currentHeight += block.height;
+        }
+
+        if (tfootHtml) {
+            if (currentRowsHtml.length > 0 && currentHeight + tfootH <= maxPageHeightPx) {
+                flushPage(true);
+            } else {
+                if (currentRowsHtml.length > 0) {
+                    flushPage(false);
+                }
+                flushPage(true);
+            }
+        } else if (currentRowsHtml.length > 0) {
+            flushPage(false);
+        }
+
+        return pages;
     }
 
-    #renderRowHtml(cells, defaultTag, applyStyle = true) {
+    #buildColgroupHtml(colWidths) {
+        if (!colWidths || !colWidths.length) return "";
+        const total = colWidths.reduce((sum, w) => sum + (w || 100), 0);
+        if (total <= 0) return "";
+        return `<colgroup>${colWidths
+            .map((w) => {
+                const pct = (((w || 100) / total) * 100).toFixed(4);
+                return `<col style="width:${pct}%;" />`;
+            })
+            .join("")}</colgroup>`;
+    }
+
+    #renderRowHtml(cells, defaultTag, applyStyle = true, prefixHtml = "") {
         const isGroupRow = Boolean(cells.isGroup);
         const groupDepth = cells.groupDepth ?? 0;
 
-        const tds = cells
-            .filter((c) => !c.skip)
+        const visibleCells = cells.filter((c) => !c.skip);
+
+        const tds = visibleCells
             .map((c) => {
                 const tag = c.tag || defaultTag;
                 const attrs = [];
@@ -142,7 +410,77 @@ export class ExportPdf {
             .join("");
 
         const rowClass = isGroupRow ? ` class="group-row group-depth-${groupDepth}"` : "";
-        return `<tr${rowClass}>${tds}</tr>`;
+        return `<tr${rowClass}>${prefixHtml}${tds}</tr>`;
+    }
+
+    #createSandbox(renderWidthPx) {
+        const host = document.createElement("div");
+        host.id = "nine-pdf-sandbox";
+        host.style.cssText = `
+            position: fixed;
+            left: -10000px;
+            top: 0;
+            width: ${renderWidthPx}px;
+            background: #ffffff;
+            z-index: -1;
+            pointer-events: none;
+        `;
+
+        const style = document.createElement("style");
+        style.textContent = `
+            #nine-pdf-sandbox * { box-sizing: border-box; }
+            #nine-pdf-sandbox .measure-root,
+            #nine-pdf-sandbox .pdf-page-slice {
+                width: 100%;
+                background: #ffffff;
+                font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+                font-size: 10px;
+                color: #111827;
+            }
+            #nine-pdf-sandbox table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+            #nine-pdf-sandbox th, #nine-pdf-sandbox td {
+                border: 1px solid #cbd5e1;
+                padding: 4px 6px;
+                line-height: 1.35;
+                word-break: break-word;
+                overflow-wrap: anywhere;
+                vertical-align: middle;
+            }
+            #nine-pdf-sandbox th { background: #f1f5f9; font-weight: 600; }
+            #nine-pdf-sandbox tr.group-row td { background: #f8fafc; font-weight: 700; }
+            #nine-pdf-sandbox tr.group-row.group-depth-0 td { background: #f1f5f9; }
+            #nine-pdf-sandbox tfoot { display: table-footer-group; background: #f8fafc; font-weight: 600; }
+            #nine-pdf-sandbox tfoot td { background: #f8fafc; font-weight: 600; }
+            #nine-pdf-sandbox tfoot div { flex-wrap: wrap !important; overflow: visible !important; }
+            #nine-pdf-sandbox svg, #nine-pdf-sandbox img { max-width: 100%; vertical-align: middle; }
+        `;
+
+        const stage = document.createElement("div");
+        host.appendChild(style);
+        host.appendChild(stage);
+
+        return { host, stage };
+    }
+
+    async #waitForMedia(container) {
+        const images = Array.from(container.querySelectorAll("img"));
+        if (images.length === 0) return;
+
+        await Promise.all(
+            images.map((img) => {
+                if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+                return new Promise((resolve) => {
+                    const done = () => resolve();
+                    img.addEventListener("load", done, { once: true });
+                    img.addEventListener("error", done, { once: true });
+                    setTimeout(done, 3000);
+                });
+            })
+        );
+    }
+
+    #yieldToMain() {
+        return new Promise((resolve) => setTimeout(resolve, 0));
     }
 
     #escapeHtml(str) {
@@ -151,127 +489,5 @@ export class ExportPdf {
             .replace(/</g, "&lt;")
             .replace(/>/g, "&gt;")
             .replace(/"/g, "&quot;");
-    }
-
-    #openPrintWindow(title, orientation, bodyHtml, progress = null, existingWin = null) {
-        let win = existingWin && !existingWin.closed ? existingWin : null;
-        let iframe = null;
-
-        // 팝업이 차단된 경우에만 기존 hidden iframe으로 폴백
-        if (!win) {
-            iframe = document.createElement("iframe");
-            iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;";
-            document.body.appendChild(iframe);
-            win = iframe.contentWindow;
-        }
-
-        const isPopup = !iframe;
-        const toolbarHtml = isPopup
-            ? `<div class="no-print" style="position:sticky;top:0;z-index:10;display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:#1e293b;color:#fff;margin-bottom:12px;">
-                <span style="font-size:13px;font-weight:600;">${this.#escapeHtml(title)}</span>
-                <div style="display:flex;gap:8px;">
-                    <button onclick="window.print()" style="padding:6px 14px;background:#3b82f6;color:#fff;border:0;border-radius:4px;cursor:pointer;font-weight:600;">Print / Save as PDF</button>
-                    <button onclick="window.close()" style="padding:6px 12px;background:#475569;color:#fff;border:0;border-radius:4px;cursor:pointer;">Close</button>
-                </div>
-               </div>`
-            : "";
-
-        const doc = win.document;
-        doc.open();
-        doc.write(`
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <meta charset="utf-8" />
-                <title>${this.#escapeHtml(title)}</title>
-                <style>
-                    @page {
-                        size: A4 ${orientation};
-                        margin: 10mm;
-                    }
-                    @media print {
-                        .no-print { display: none !important; }
-                    }
-                    * {
-                        box-sizing: border-box;
-                        -webkit-print-color-adjust: exact !important;
-                        print-color-adjust: exact !important;
-                    }
-                    body {
-                        margin: ${isPopup ? "0 16px 24px" : "0"};
-                        font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
-                        font-size: 10px;
-                        color: #111827;
-                    }
-                    .page-break {
-                        break-before: page;
-                        page-break-before: always;
-                    }
-                    .sheet-title {
-                        font-size: 12px;
-                        font-weight: 700;
-                        margin-bottom: 6px;
-                    }
-                    table {
-                        width: 100%;
-                        border-collapse: collapse;
-                        table-layout: fixed;
-                    }
-                    thead { display: table-header-group; }
-                    tfoot { display: table-footer-group; }
-                    tr { break-inside: avoid; page-break-inside: avoid; }
-                    th, td {
-                        border: 1px solid #cbd5e1;
-                        padding: 4px 6px;
-                        line-height: 1.35;
-                        word-break: break-word;
-                        overflow-wrap: anywhere;
-                        vertical-align: middle;
-                    }
-                    th { background: #f1f5f9; font-weight: 600; }
-                    tr.group-row td { background: #f8fafc; font-weight: 700; }
-                    tr.group-row.group-depth-0 td { background: #f1f5f9; }
-                    tfoot td { background: #f8fafc; font-weight: 600; }
-                    svg, img { max-width: 100%; }
-                </style>
-            </head>
-            <body>
-                ${toolbarHtml}
-                ${bodyHtml}
-            </body>
-            </html>
-        `);
-        doc.close();
-
-        const cleanup = () => {
-            if (iframe) {
-                setTimeout(() => {
-                    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-                }, 500);
-            }
-        };
-
-        if (iframe) {
-            win.addEventListener("afterprint", cleanup, { once: true });
-        }
-
-        const images = Array.from(doc.images || []);
-        const imagePromises = images.map((img) =>
-            img.complete
-                ? Promise.resolve()
-                : new Promise((resolve) => {
-                    img.onload = resolve;
-                    img.onerror = resolve;
-                })
-        );
-
-        Promise.all(imagePromises).then(() => {
-            progress?.hide();
-            win.focus();
-            setTimeout(() => {
-                win.print();
-                cleanup();
-            }, 150);
-        });
     }
 }
