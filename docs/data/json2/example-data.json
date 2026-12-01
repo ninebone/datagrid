@@ -1,0 +1,17 @@
+{
+  "mode": "chunked",
+  "totalCount": 1000000,
+  "chunkSize": 100000,
+  "files": [
+    "shift_part_0.json",
+    "shift_part_1.json",
+    "shift_part_2.json",
+    "shift_part_3.json",
+    "shift_part_4.json",
+    "shift_part_5.json",
+    "shift_part_6.json",
+    "shift_part_7.json",
+    "shift_part_8.json",
+    "shift_part_9.json"
+  ]
+}
