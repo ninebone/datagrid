@@ -1,5 +1,4 @@
 {
-  "mode": "chunked",
   "totalCount": 1000000,
   "chunkSize": 100000,
   "files": [
