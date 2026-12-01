@@ -369,7 +369,7 @@ export class NineTableSheet extends HTMLElement {
                 tableStyleWidth: bodyTable.style.width,
                 tableRectWidth: Math.round(bodyTable.getBoundingClientRect().width),
             });
-            console.table(cols);
+            //console.table(cols);
         });
     };
 
@@ -392,7 +392,7 @@ export class NineTableSheet extends HTMLElement {
             });
 
             containers.forEach(container => {
-                const tables = container.querySelectorAll('table');
+                //const tables = container.querySelectorAll('table');
                 if (type === 'body') {
                     container.style.flex = `1`;
                 } else {
