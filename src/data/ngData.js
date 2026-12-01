@@ -228,7 +228,6 @@ export class ngData {
 	};
 
 	set = (dataSource) => {
-
 		const loadData = () => {
 			this.#host.loading = true;
 			setTimeout(() => {
@@ -237,20 +236,20 @@ export class ngData {
 					this.add(dataSource, false);
 					this.#invalidate();
 				} finally {
-					this.#host.loading = false;
+					setTimeout(() => {
+						this.#host.loading = false;
+					});
 				}
 			});
-		}
+		};
 
 		if (this.#host.loaded) {
 			loadData();
-		}
-		else {
-			this.#host.addEventListener(NINE_TABLE.EVENT.LOAD, e => {
-				loadData();
-			}, { once: true });
+		} else {
+			this.#host.addEventListener(NINE_TABLE.EVENT.LOAD, loadData, { once: true });
 		}
 	};
+
 
 	get nextId() {
 		return this.#nextId++;

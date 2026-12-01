@@ -314,7 +314,7 @@ export async function extractSheetModel(sheet, data, options = {}) {
                 const dataExpr = th.getAttribute("data-expr");
                 let footerVal = th.innerText;
                 if (mode === "expr" && dataExpr) {
-                    footerVal = exprEngine.evaluate(dataExpr, data, data.length, true);
+                    footerVal = exprEngine.evaluate(dataExpr, data, data.length, false);
                 }
                 const colSpan = parseInt(th.getAttribute("colspan") || th.getAttribute("colSpan"), 10) || 1;
                 const rowSpan = parseInt(th.getAttribute("rowspan") || th.getAttribute("rowSpan"), 10) || 1;

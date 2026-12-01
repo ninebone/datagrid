@@ -51,10 +51,18 @@ export class ExportExcel {
     }
 
     export = async (options = {}, progress = null) => {
+        const includeFooter =
+            options.includeFooter !== undefined
+                ? Boolean(options.includeFooter)
+                : this.#host.getAttribute("show-footer") === "true";
+        const excelMode = options.excelMode || "expr";
+
         let ExcelJS;
         try {
-            ExcelJS = await import("exceljs");
+            const mod = await import("exceljs");
+            ExcelJS = mod.default || mod;
         } catch (e) {
+            console.error("exceljs load error:", e);
             await nine.alert("The exceljs package is not installed.\nInstall command: npm i exceljs");
             return;
         }
@@ -91,7 +99,7 @@ export class ExportExcel {
             bottom: { style: "thin", color: { argb: "FFCCCCCC" } },
         });
 
-        const workbook = new ExcelJS.default.Workbook();
+        const workbook = new ExcelJS.Workbook();
 
         let sheetIdx = 0;
         let lastSheetTotal = 0;
@@ -248,11 +256,6 @@ export class ExportExcel {
                     ? (sheet.grouping?.getChildrenRecords?.(item.groupId) || [])
                     : [];
 
-                //trace.log(isGroupRow, childrenRecords);
-
-                //const childrenRecords = indices ? indices.map(idx => this.#chchedAllRecords[idx]).filter(Boolean) : [];
-                //trace.log(isGroupRow, childrenRecords);
-
                 for (let trIdx = 0; trIdx < targetTrs.length; trIdx++) {
                     const tr = targetTrs[trIdx];
                     const currentExcelRow = ++currentRowIndex;
@@ -274,8 +277,8 @@ export class ExportExcel {
 
                         const cell = worksheet.getCell(currentExcelRow, colIndex);
                         const rawVal = isGroupRow
-                            ? extractGroupCellValue(td, item, groupColName, childrenRecords, exprEngine, options.excelMode)
-                            : extractRawCellValue(td, colIndex, rowData, rIndex, fields, exprEngine, options.excelMode, dataSourceCache);
+                            ? extractGroupCellValue(td, item, groupColName, childrenRecords, exprEngine, excelMode)
+                            : extractRawCellValue(td, colIndex, rowData, rIndex, fields, exprEngine, excelMode, dataSourceCache);
 
                         const cellVal = extractPlainText(rawVal);
                         cell.value = cellVal;
@@ -336,7 +339,7 @@ export class ExportExcel {
             }
 
             // 3. 푸터 처리 (현재 시트 뷰 데이터 기준)
-            if (options.includeFooter) {
+            if (includeFooter) {
                 const footerRecords = isGroupBy
                     ? this.#host.data.enhanceArray(
                         viewItems.filter((item) => item && item.type === "data").map((item) => item.record)
@@ -367,8 +370,9 @@ export class ExportExcel {
                         const cell = worksheet.getCell(excelRow, colIndex);
                         const dataExpr = th.getAttribute("data-expr");
                         let footerVal = th.innerText;
-                        if (options.excelMode === "expr" && dataExpr) {
-                            footerVal = exprEngine.evaluate(dataExpr, footerRecords, footerRecords.length, true);
+                        //trace.log(excelMode, dataExpr);
+                        if (excelMode === "expr" && dataExpr) {
+                            footerVal = exprEngine.evaluate(dataExpr, footerRecords, footerRecords.length, false);
                         }
 
                         const cleanFooterVal = extractPlainText(footerVal);

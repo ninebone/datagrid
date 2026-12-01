@@ -4,18 +4,12 @@ import { exampleProvider } from '@/_data/example-provider.js';
 import { NINE_TABLE } from "@ninebone/datagrid";
 
 const Renderer = () => {
-	const DATA_CNT = 100000;
+	const DATA_CNT = 100_000;
 	const tableRef = useRef(null);
-	const [isDark, setIsDark] = useState(true);
 
-	const selectList = (params = {}) => {
-
-
-		tableRef.current.loading = true;
-		setTimeout(() => {
-			tableRef.current.fields.add(["PIC"]);
-			tableRef.current.data.set(exampleData.generateRandomData(DATA_CNT));
-		})
+	const selectList = async (params = {}) => {
+		const rows = await exampleData.loadJsonData('/data/json/example-data.json', { limit: DATA_CNT });
+		tableRef.current.data.set(rows);
 	};
 
 	useEffect(() => {

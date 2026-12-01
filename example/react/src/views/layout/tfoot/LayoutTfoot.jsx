@@ -3,14 +3,12 @@ import { exampleData } from '@/_data/example-data.js';
 import "@ninebone/datagrid";
 
 const Overview = () => {
-	const DATA_CNT = 100000;
+	const DATA_CNT = 100_000;
 	const tableRef = useRef(null);
 
-	const selectList = (params = {}) => {
-		tableRef.current.loading = true;
-		setTimeout(() => {
-			tableRef.current.data.set(exampleData.generateRandomData(DATA_CNT));
-		})
+	const selectList = async (params = {}) => {
+		const rows = await exampleData.loadJsonData('/data/json/example-data.json', { limit: DATA_CNT });
+		tableRef.current.data.set(rows);
 	};
 
 	useEffect(() => {
@@ -26,14 +24,14 @@ const Overview = () => {
 				const values = tableRef.current.sheet().view.getArray()?.extract(colnm) || [];
 				if (values.length === 0) return "0";
 
-				const total = values.reduce((acc, cur) => acc + cur, 0);
+				const total = values.reduce((acc, cur) => Number(acc) + Number(cur), 0);
 				return Math.round(total / values.length).toLocaleString();
 			},
 			sum: (colnm) => {
 				const values = tableRef.current.sheet().view.getArray()?.extract(colnm) || [];
 				if (values.length === 0) return "0";
 
-				const total = values.reduce((acc, cur) => acc + cur, 0);
+				const total = values.reduce((acc, cur) => Number(acc) + Number(cur), 0);
 				return total.toLocaleString();
 			},
 			summary: () => {

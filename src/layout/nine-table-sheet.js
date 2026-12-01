@@ -1,7 +1,7 @@
 import { trace } from "@nopeer";
 import './nine-table-hscrollbar.js';
 import './nine-table-vscrollbar.js';
-import { RowManager } from './core/RowManager.js';
+import { RowManager } from '../core/RowManager.js';
 import { TableCompiler } from "./core/TableCompiler.js";
 import { CellSelection } from "@/cell-manager/CellSelection.js";
 import { CellNavigation } from "@/cell-manager/CellNavigation.js";
@@ -105,9 +105,7 @@ export class NineTableSheet extends HTMLElement {
     } */
 
     get isAutoFitCol() {
-        const attrTrue = this.getAttribute('auto-fit-col') === 'true' || this.#host?.getAttribute('auto-fit-col') === 'true';
-        const sourceTableTrue = this.#source.table?.getAttribute('auto-fit-col') === 'true';
-        return attrTrue || sourceTableTrue;
+        return this.#source.table?.getAttribute('auto-fit-col') === 'true' ? true : false;
     }
 
     get sourceTable() {
@@ -120,10 +118,6 @@ export class NineTableSheet extends HTMLElement {
 
     get #isSimple() {
         return this.#host.hasAttribute('simple') || this.#host.getAttribute('theme') === 'simple';
-    }
-
-    scrollTo = (dataRow, callback) => {
-        this.rowManager.scrollToDataRow(dataRow, 'top', callback);
     }
 
     recompileAndRefresh() {
@@ -198,11 +192,11 @@ export class NineTableSheet extends HTMLElement {
 
         this.view.refresh();
 
-        this.#rowManager.refresh(true);
-
         if (this.isAutoFitCol) {
             this.autoFit(true);
         }
+
+        this.#rowManager.refresh(true);
     };
 
     autoFit = (enable = true) => {
@@ -213,83 +207,9 @@ export class NineTableSheet extends HTMLElement {
 
     #autoFit = (enable = true) => {
 
-        //const container = this.querySelector('.ng-sheet-body .ng-container-body');
-        //if (!container) return;
-
-        //const firstColgroup = this.querySelector('.ng-container-body table colgroup');
-        //if (!firstColgroup) return;
-
         if (enable) {
             this.setAttribute('auto-fit-col', 'true');
-
             this.#colResizer.autoFitWidth();
-
-            /**
-            const containerWidth = container.clientWidth;
-            if (containerWidth <= 0) return;
-
-            let totalOriginalWidth = 0;
-            const colList = [];
-
-            firstColgroup.querySelectorAll('col').forEach(col => {
-                const globalColIndex = col.getAttribute('data-col');
-                const headerCell = this.querySelector(`thead th[data-col="${globalColIndex}"]`);
-                const isCollapsed = headerCell?.getAttribute('collapsed') === 'true';
-
-                if (isCollapsed) {
-                    colList.unshift({ globalColIndex, width: 16, isCollapsed: true });
-                } else {
-                    const w = parseInt(col.getAttribute('width'), 10) || 100;
-                    colList.push({ globalColIndex, width: w, isCollapsed: false });
-                    totalOriginalWidth += w;
-                }
-            });
-
-            const collapsedTotalWidth = colList
-                .filter(c => c.isCollapsed)
-                .reduce((sum, c) => sum + c.width, 0);
-
-            const availableWidth = Math.max(0, containerWidth - collapsedTotalWidth);
-
-            if (totalOriginalWidth > 0 && colList.length > 0) {
-                let allocatedTotal = 0;
-
-                const calculatedCols = colList.map(item => {
-                    if (item.isCollapsed) {
-                        return { globalColIndex: item.globalColIndex, remainder: 0, width: 16 };
-                    }
-
-                    const exactWidth = (item.width * availableWidth) / totalOriginalWidth;
-                    const baseWidth = Math.max(30, Math.floor(exactWidth));
-                    allocatedTotal += baseWidth;
-                    return {
-                        globalColIndex: item.globalColIndex,
-                        remainder: exactWidth - Math.floor(exactWidth),
-                        width: baseWidth
-                    };
-                });
-
-                let remainderPixels = availableWidth - allocatedTotal;
-
-                const uncollapsedCols = calculatedCols.filter(c => !colList.find(item => item.globalColIndex === c.globalColIndex)?.isCollapsed);
-
-                if (remainderPixels > 0 && uncollapsedCols.length > 0) {
-                    uncollapsedCols.sort((a, b) => b.remainder - a.remainder);
-                    for (let i = 0; i < remainderPixels; i++) {
-                        uncollapsedCols[i % uncollapsedCols.length].width += 1;
-                    }
-                } else if (remainderPixels < 0 && uncollapsedCols.length > 0) {
-                    uncollapsedCols.sort((a, b) => a.remainder - b.remainder);
-                    for (let i = 0; i < Math.abs(remainderPixels); i++) {
-                        const target = uncollapsedCols[i % uncollapsedCols.length];
-                        if (target.width > 30) target.width -= 1;
-                    }
-                }
-
-                calculatedCols.forEach(({ globalColIndex, width }) => {
-                    this.#colResizer.setColumnWidthAutoFit(globalColIndex, width);
-                });
-            } */
         } else {
             this.removeAttribute('auto-fit-col');
         }
@@ -408,12 +328,49 @@ export class NineTableSheet extends HTMLElement {
         if (this.isAutoFitCol) {
             this.autoFit(true);
         } else {
+            this.#colResizer.refreshLayout('body')
             this.querySelector('nine-table-hscrollbar').refresh();
         }
 
         this.#grouping.initialize();
 
         this.loaded = true;
+
+        requestAnimationFrame(() => {
+            if (this.isAutoFitCol) return;
+
+            const bodyContainer = this.querySelector('.ng-container-body');
+            const bodyTable = bodyContainer?.querySelector('table');
+            const isVisible = this.classList.contains('active') && (bodyContainer?.clientWidth ?? 0) > 0;
+            if (!isVisible || !bodyTable) return;
+
+            const cols = Array.from(bodyTable.querySelectorAll('col')).map(col => {
+                const idx = col.getAttribute('data-col');
+                const expectedWidth = Number(col.getAttribute('width') || 0);
+                const th = bodyTable.querySelector(`thead th[data-col="${idx}"]`);
+                const thRectWidth = th ? Math.round(th.getBoundingClientRect().width) : null;
+                const diff = thRectWidth !== null ? thRectWidth - expectedWidth : null;
+                return {
+                    col: idx,
+                    attrWidth: expectedWidth,
+                    styleWidth: col.style.width,
+                    thRectWidth,
+                    diff,
+                };
+            });
+
+            const hasMismatch = cols.some(c => c.diff !== null && Math.abs(c.diff) > 5);
+            if (!hasMismatch) return;
+
+            console.warn('[NineTableSheet width mismatch > 5px]', {
+                id: this.id,
+                isAutoFitCol: this.isAutoFitCol,
+                containerClientWidth: bodyContainer.clientWidth,
+                tableStyleWidth: bodyTable.style.width,
+                tableRectWidth: Math.round(bodyTable.getBoundingClientRect().width),
+            });
+            //console.table(cols);
+        });
     };
 
 
@@ -435,7 +392,7 @@ export class NineTableSheet extends HTMLElement {
             });
 
             containers.forEach(container => {
-                const tables = container.querySelectorAll('table');
+                //const tables = container.querySelectorAll('table');
                 if (type === 'body') {
                     container.style.flex = `1`;
                 } else {

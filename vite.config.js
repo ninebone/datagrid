@@ -23,12 +23,10 @@ export default defineConfig({
             formats: ['es', 'umd']
         },
         rollupOptions: {
-            // @ninebone/util을 외부 종속성으로 처리하여 번들에서 분리
-            external: ['@ninebone/util'],
+            external: ['@ninebone/core'],
             output: {
                 globals: {
-                    //'@ninebone/util': 'NineboneUtil'
-                    '@ninebone/util': 'nine'
+                    '@ninebone/core': 'nine'
                 }
             }
         },

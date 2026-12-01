@@ -220,6 +220,10 @@ export class CellElement extends BasicCellElement {
 
 		if (!this.#cell || !this.#tr) return;
 
+		if (this.#cell.style.display === "none") {
+			return;
+		}
+
 		const val = this.value;
 
 		this.#cell.classList.remove("invalid");

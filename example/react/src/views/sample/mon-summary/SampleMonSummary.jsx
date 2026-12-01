@@ -4,14 +4,12 @@ import { exampleProvider } from "@/_data/example-provider.js";
 import { NINE_TABLE } from "@ninebone/datagrid";
 
 const Combo = () => {
-	const DATA_CNT = 100000;
+	const DATA_CNT = 100_000;
 	const tableRef = useRef(null);
 
-	const selectList = (params = {}) => {
-		tableRef.current.loading = true;
-		setTimeout(() => {
-			tableRef.current.data.set(exampleData.generateRandomData2(DATA_CNT));
-		})
+	const selectList = async (params = {}) => {
+		const rows = await exampleData.loadJsonData('/data/json2/example-data.json', { limit: DATA_CNT });
+		tableRef.current.data.set(rows);
 	};
 
 	const selectCode = async () => {
@@ -70,10 +68,10 @@ const Combo = () => {
 
 				const map = {
 					N: 'rgba(30, 41, 59, 0.24)',   // Night: 가장 강한 강도 -> 가장 진한 회색 배경
-					E: 'rgba(51, 65, 85, 0.20)',   // Evening
-					D: 'rgba(71, 85, 105, 0.16)',  // Day
-					S: 'rgba(100, 116, 139, 0.14)',// Standby
-					V: 'rgba(148, 163, 184, 0.11)',// Vacation
+					E: 'rgba(30, 41, 59, 0.24)',   // Evening
+					D: 'rgba(30, 41, 59, 0.24)',  // Day
+					S: 'rgba(30, 41, 59, 0.24)',// Standby
+					V: 'rgba(203, 213, 225, 0.08)',// Vacation
 					O: 'rgba(203, 213, 225, 0.08)',// Off: 휴무 -> 가장 연한 회색 배경
 				};
 
@@ -83,12 +81,12 @@ const Combo = () => {
 				if (!code) return '';
 
 				const colorMap = {
-					D: '#3b82f6',
-					E: '#f59e0b',
+					D: '#6366f1',
+					E: '#6366f1',
 					N: '#6366f1',
-					O: '#94a3b8',
+					O: '#10b981',
 					V: '#10b981',
-					S: '#f97316',
+					S: '#6366f1',
 				};
 
 				const codes = tableRef.current?.getCommonCode?.('SHIFT') ?? exampleData.generateCommonCode('SHIFT') ?? [];

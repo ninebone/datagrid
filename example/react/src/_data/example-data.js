@@ -88,6 +88,7 @@ const getRandomRemark = () => {
 };
 
 const exampleData = {
+
     generateCommonCode(group) {
         const masterCommonCodes = [
             { group: 'DEPART', code: 'A', codename: 'Planning' },
@@ -150,6 +151,71 @@ const exampleData = {
         const found = messages.find(item => item.lang === lang && item.code === code);
         return found ? found.codename : code;
     },
+    _jsonCache: new Map(),
+	async loadJsonData(jsonPath, { cache = true, normalizePic = true, limit = null } = {}) {
+		try {
+			const url = /^https?:\/\//.test(jsonPath) ? jsonPath : getAssetUrl(jsonPath);
+			const maxRows = typeof limit === 'number' && limit > 0 ? limit : null;
+			const cacheKey = maxRows ? `${url}#limit=${maxRows}` : url;
+
+			if (cache && this._jsonCache.has(cacheKey)) {
+				return this._jsonCache.get(cacheKey);
+			}
+
+			const res = await fetch(url);
+			if (!res.ok) {
+				throw new Error(`JSON 로드 실패 (${res.status}): ${url}`);
+			}
+
+			const payload = await res.json();
+			let rows = payload;
+
+			if (payload && !Array.isArray(payload) && Array.isArray(payload.files)) {
+				const baseDir = url.slice(0, url.lastIndexOf('/') + 1);
+				const chunkSize = Number(payload.chunkSize) || 0;
+				const targetFiles =
+					maxRows && chunkSize > 0
+						? payload.files.slice(0, Math.ceil(maxRows / chunkSize))
+						: payload.files;
+
+				const chunks = await Promise.all(
+					targetFiles.map(async (fileName) => {
+						const partUrl = /^https?:\/\//.test(fileName)
+							? fileName
+							: `${baseDir}${fileName.replace(/^\/+/, '')}`;
+						const partRes = await fetch(partUrl);
+						if (!partRes.ok) {
+							throw new Error(`청크 로드 실패 (${partRes.status}): ${partUrl}`);
+						}
+						return partRes.json();
+					}),
+				);
+				rows = chunks.flat();
+			}
+
+			if (Array.isArray(rows) && maxRows && rows.length > maxRows) {
+				rows = rows.slice(0, maxRows);
+			}
+
+			if (normalizePic && Array.isArray(rows)) {
+				for (let i = 0; i < rows.length; i++) {
+					const row = rows[i];
+					if (row && typeof row.PIC === 'string' && row.PIC && !/^https?:\/\//.test(row.PIC)) {
+						row.PIC = getAssetUrl(row.PIC);
+					}
+				}
+			}
+
+			if (cache) {
+				this._jsonCache.set(cacheKey, rows);
+			}
+
+			return rows;
+		} catch (e) {
+			console.error(e);
+			throw e;
+		}
+	},
     generateRandomData(cnt) {
         const data = [];
         const amtRanges = [

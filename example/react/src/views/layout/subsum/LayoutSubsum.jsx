@@ -1,20 +1,20 @@
 import { useEffect, useRef } from 'react';
 import { exampleData } from '@/_data/example-data.js';
+import { exampleProvider } from '@/_data/example-provider.js';
 import "@ninebone/datagrid";
 
 const Renderer = () => {
-	const DATA_CNT = 2000;
+	const DATA_CNT = 100_000;
 	const tableRef = useRef(null);
 
-	const selectList = (params = {}) => {
-		tableRef.current.loading = true;
-		setTimeout(() => {
-			tableRef.current.data.set(exampleData.generateRandomData(DATA_CNT));
-		})
+	const selectList = async (params = {}) => {
+		const rows = await exampleData.loadJsonData('/data/json/example-data.json', { limit: DATA_CNT });
+		tableRef.current.data.set(rows);
 	};
 
 	useEffect(() => {
-		tableRef.current.provider.add?.({
+		tableRef.current.provider.add({
+			...exampleProvider,
 			avg: (colnm, data) => {
 
 				if (data === null || data === undefined) {
@@ -77,14 +77,33 @@ const Renderer = () => {
 				}
 
 				// 1. extract 체이닝으로 AMT1 값 추출
-				const values = data.extract("AMT1").map(v => Number(v) || 0);
-				if (values.length === 0) return '';
+				const rawValues = data.extract("AMT1").map(v => Number(v) || 0);
+				if (rawValues.length === 0) return '';
+
+				// 2. 최대 70개 포인트로 축약 (구간별 피크/추세 유지)
+				const maxPoints = 70;
+				let values = rawValues;
+
+				if (rawValues.length > maxPoints) {
+					const bucketSize = rawValues.length / maxPoints;
+					values = Array.from({ length: maxPoints }, (_, i) => {
+						const start = Math.floor(i * bucketSize);
+						const end = Math.min(rawValues.length, Math.ceil((i + 1) * bucketSize));
+						let peak = rawValues[start] ?? 0;
+						for (let j = start + 1; j < end; j++) {
+							if (Math.abs(rawValues[j]) > Math.abs(peak)) {
+								peak = rawValues[j];
+							}
+						}
+						return peak;
+					});
+				}
 
 				const color = '#3b82f6';
-				const width = 100;
+				const width = 200;
 				const height = 22; // 높이 고정
 
-				// 2. 실제 데이터의 min/max를 구해 0~100 스케일로 정규화 (금액 데이터 대응)
+				// 3. 실제 데이터의 min/max를 구해 0~100 스케일로 정규화 (금액 데이터 대응)
 				const min = Math.min(...values);
 				const max = Math.max(...values);
 				const range = max - min || 1;
@@ -94,18 +113,17 @@ const Renderer = () => {
 					const normalized = ((v - min) / range) * 100;
 					const safeV = Math.min(Math.max(normalized, 0), 100);
 
-					// 🛑 깨졌던 수식(- 연산자 복구 완료)
 					const y = height - (safeV / 100) * (height - 4) - 2;
 					return { x, y };
 				});
 
-				// 3. 3차 베지어 곡선(Cubic Bézier) 패스 생성
-				let pathData = `M ${points[0].x} ${points[0].y}`;
+				// 4. 3차 베지어 곡선(Cubic Bézier) 패스 생성
+				let pathData = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
 				for (let i = 0; i < points.length - 1; i++) {
 					const p0 = points[i];
 					const p1 = points[i + 1];
-					const cpX = (p0.x + p1.x) / 2;
-					pathData += ` C ${cpX} ${p0.y}, ${cpX} ${p1.y}, ${p1.x} ${p1.y}`;
+					const cpX = ((p0.x + p1.x) / 2).toFixed(2);
+					pathData += ` C ${cpX} ${p0.y.toFixed(2)}, ${cpX} ${p1.y.toFixed(2)}, ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`;
 				}
 
 				// 하단 영역 채우기용 패스
@@ -122,22 +140,38 @@ const Renderer = () => {
 			},
 			miniBarChart: (data) => {
 				if (!data || !Array.isArray(data) || data.length === 0) return '';
-				const values = data.extract("AMT1").map(v => Number(v) || 0);
-				if (values.length === 0) return '';
+				const rawValues = data.extract("AMT1").map(v => Number(v) || 0);
+				if (rawValues.length === 0) return '';
+
+				const maxBars = 70;
+				let values = rawValues;
+
+				if (rawValues.length > maxBars) {
+					const bucketSize = rawValues.length / maxBars;
+					values = Array.from({ length: maxBars }, (_, i) => {
+						const start = Math.floor(i * bucketSize);
+						const end = Math.min(rawValues.length, Math.ceil((i + 1) * bucketSize));
+						let bucketMax = 0;
+						for (let j = start; j < end; j++) {
+							if (rawValues[j] > bucketMax) bucketMax = rawValues[j];
+						}
+						return bucketMax;
+					});
+				}
 
 				const color = '#3b82f6';
 				const width = 100;
-				const height = 18; // 💡 세로 좌표계를 낮춰서 컴팩트하게 조정
+				const height = 18;
 				const max = Math.max(...values, 1);
 
 				const barWidth = width / values.length;
-				const rectWidth = Math.max(1, barWidth - 1);
+				const rectWidth = Math.max(1, barWidth - 0.3);
 
 				const bars = values.map((v, index) => {
 					const h = Math.max(2, Math.round((v / max) * height));
-					const x = index * barWidth;
+					const x = (index * barWidth).toFixed(2);
 					const y = height - h;
-					return `<rect x="${x}" y="${y}" width="${rectWidth}" height="${h}" fill="${color}" rx="1" opacity="0.8"/>`;
+					return `<rect x="${x}" y="${y}" width="${rectWidth.toFixed(2)}" height="${h}" fill="${color}" rx="0.5" opacity="0.8"/>`;
 				}).join('');
 
 				return `

@@ -1,25 +1,37 @@
 import { trace } from "@nopeer";
 import { NINE_TABLE } from "@/core/constants.js";
 import { GROUP_IDX } from "@/data/Grouping.js";
+import { VirtualScrollCalculator } from "@/core/scroll/VirtualScrollCalculator.js";
+import { CellRenderScheduler } from "@/core/scroll/CellRenderScheduler.js";
+import { RowPoolRenderer } from "@/core/scroll/RowPoolRenderer.js";
 
 export class RowManager {
-    #BUFFER_ROW_COUNT = 3;
 
     #host;
     #sheet;
-    #element;
 
     #chchedAllRecords;
-    #containerTemplates = new Map();
 
     #resizeObserver = null;
     #sheetHeight = 0;
-    #cachedRowCount;
 
     #isProgrammaticScroll = false;
 
     #isHandlingScroll = false;
     #scrollQueue = [];
+
+    #cellScheduler;
+    #rowPool;
+
+    constructor(sheet) {
+        this.#host = sheet.getRootNode().host;
+        this.#sheet = sheet;
+
+        this.#cellScheduler = new CellRenderScheduler(sheet);
+        this.#rowPool = new RowPoolRenderer(sheet);
+
+        this.#initResizeObserver();
+    }
 
     #enqueueScroll = (scrollTop, force = false) => {
         // 1번 처리 중 들어온 중간 요청(2, 3)은 버리고 가장 최신(4)만 큐에 남김
@@ -47,19 +59,13 @@ export class RowManager {
         }
     };
 
-    constructor(sheet) {
-        this.#host = sheet.getRootNode().host;
-        this.#sheet = sheet;
 
-        this.#initResizeObserver();
-    }
 
     getRowHeight() {
         return this.#sheet.template.height;
     }
 
     refresh = (force = false) => {
-
         if (!this.#sheet.classList.contains('active')) return;
 
         const bodyViewport = this.#sheet.querySelector('.ng-sheet-body');
@@ -68,32 +74,19 @@ export class RowManager {
         const wasInvalidHeight = !this.#sheet.template.height || this.#sheet.template.height <= 0;
 
         if (wasInvalidHeight) {
-            this.#measureAndCacheHeight();
+            this.#rowPool.updateRowCount();
             if (this.#sheet.template.height && this.#sheet.template.height > 0) {
-                this.#renderAllContainers();
+                this.#rowPool.renderAll();
             }
         }
 
         this.#chchedAllRecords = this.#host.data.getArray();
 
         this.#enqueueScroll(bodyViewport.scrollTop, force);
-
-        this.#refreshFixed();
+        this.#rowPool.refreshFixed();
 
         this.#sheet.querySelector('nine-table-vscrollbar')?.refresh();
     };
-
-    #refreshFixed = () => {
-
-        this.#sheet.querySelectorAll("thead tr, tfoot tr").forEach(($tr) => {
-            Array.from($tr.cells).forEach(($cell) => {
-                const customComp = Array.from($cell.children).find($el =>
-                    $el.tagName.toLowerCase().startsWith('cell-') || typeof $el.refresh === 'function'
-                );
-                customComp?.refresh?.();
-            });
-        });
-    }
 
     #handleScroll = (scrollTop, force = false) => {
 
@@ -115,21 +108,7 @@ export class RowManager {
 
         if (totalCount === 0) {
             this.#sheet.elements.scrollHolder.style.height = '0px';
-
-            [
-                this.#sheet.elements.left?.tbody?.body,
-                this.#sheet.elements.body?.tbody?.body,
-                this.#sheet.elements.right?.tbody?.body
-            ].forEach(($tbody) => {
-                if (!$tbody || !$tbody.trs) return;
-                $tbody.trs.forEach($tr => {
-                    $tr.style.display = 'none';
-                    $tr.dataset.matrixRow = null;
-                    $tr.dataset.row = null;
-                    $tr.dataset.index = null;
-                });
-            });
-
+            this.#rowPool.hideAllRows();
             return;
         }
 
@@ -138,40 +117,22 @@ export class RowManager {
             this.#sheet.elements.body.tbody.head.offsetHeight;
 
         const viewHeight = this.#sheet.querySelector('.ng-sheet-body').offsetHeight || 0;
-        const rawTotalVirtualHeight = Math.max(totalCount * rowHeight - (viewHeight - fixedHeight - rowHeight) - rowHeight, 0);
+        const rawTotalHeight = Math.max(totalCount * rowHeight - (viewHeight - fixedHeight - rowHeight) - rowHeight, 0);
 
-        const MAX_BROWSER_HEIGHT = 15000000;
-        const useScaling = rawTotalVirtualHeight > MAX_BROWSER_HEIGHT;
+        const { virtualHeight, startIndex, offsetY } = VirtualScrollCalculator.calcFixedMetrics({
+            totalCount,
+            rowHeight,
+            rawTotalHeight,
+            scrollTop
+        });
 
-        let scaleFactor = 1;
-        let totalVirtualHeight = rawTotalVirtualHeight;
+        this.#sheet.elements.scrollHolder.style.height = `${virtualHeight}px`;
 
-        if (useScaling) {
-            scaleFactor = MAX_BROWSER_HEIGHT / rawTotalVirtualHeight;
-            totalVirtualHeight = MAX_BROWSER_HEIGHT;
-        }
-
-        this.#sheet.elements.scrollHolder.style.height = `${totalVirtualHeight}px`;
-
-        const actualScrollTop = useScaling ? (scrollTop / scaleFactor) : scrollTop;
-
-        const maxStartIndex = Math.max(0, totalCount - 1);
-        const clampedScrollTop = Math.min(actualScrollTop, rawTotalVirtualHeight);
-        const startIndex = Math.max(0, Math.min(Math.floor(clampedScrollTop / rowHeight), maxStartIndex));
-
-        //trace.log(clampedScrollTop % rowHeight, rowHeight);
-
-        /*
-         * FIX: Use GPU-accelerated transform3d instead of 'top' positioning.
-         * On mobile devices (iOS Safari), direct 'top' updates trigger expensive
-         * layout reflows and cause severe scrolling lag during inertia touch scrolls.
-         * translate3d forces hardware compositing for buttery-smooth performance.
-         */
         this.#sheet.elements.left.tbody.body.style.transform =
             this.#sheet.elements.body.tbody.body.style.transform =
-                this.#sheet.elements.right.tbody.body.style.transform = `translate3d(0px, -${clampedScrollTop % rowHeight}px, 0px)`;
+                this.#sheet.elements.right.tbody.body.style.transform = `translate3d(0px, -${offsetY}px, 0px)`;
 
-        const firstTr = this.#element.firstTr;
+        const firstTr = this.#rowPool.firstTr;
         const currentStartIndex = firstTr && firstTr.dataset.index !== undefined && firstTr.dataset.index !== 'null'
             ? parseInt(firstTr.dataset.index, 10)
             : -1;
@@ -179,6 +140,11 @@ export class RowManager {
         if (!force && currentStartIndex === startIndex) {
             return;
         }
+
+        //trace.log("handleScroll", totalCount, scrollTop, force, currentStartIndex, startIndex);
+
+
+        const currentGen = this.#cellScheduler.nextGeneration();
 
         [
             this.#sheet.elements.left.tbody.body,
@@ -211,11 +177,17 @@ export class RowManager {
 
                 $tr.style.display = '';
 
-                this.#bindRowData($tr, record, rowid, dataIndex);
+                this.#cellScheduler.bindRow($tr, record, rowid, dataIndex, currentGen, true);
             });
         });
 
         this.#sheet.selection.refresh();
+
+        this.#cellScheduler.scheduleIdleSync();
+
+        //requestAnimationFrame(() => {
+            //this.#host.loading = false;
+        //});
     };
 
     #getPreviousSiblingGroupId = (groupId) => {
@@ -510,69 +482,32 @@ trace.log(firstItem.groupId, siblingGroupId);
             }
         };
 
-        let sumHeight = 0;
-        const itemHeights = new Array(totalVirtualCount);
+       const itemHeights = new Array(totalVirtualCount);
         for (let i = 0; i < totalVirtualCount; i++) {
-            const h = getItemHeight(allRenderItems[i]);
-            itemHeights[i] = h;
-            sumHeight += h;
+            itemHeights[i] = getItemHeight(allRenderItems[i]);
         }
 
-        const rawTotalVirtualHeight = Math.max(sumHeight - this.#sheet.viewport.height + this.#sheet.viewport.fixedHeight, 0);
+        const { virtualHeight, startIndex, offsetY } = VirtualScrollCalculator.calcVariableMetrics({
+            itemHeights,
+            viewHeight: this.#sheet.viewport.height,
+            fixedHeight: this.#sheet.viewport.fixedHeight,
+            scrollTop
+        });
 
-        //trace.log(allRenderItems.length);
-        //const rawTotalVirtualHeight = Math.max(sumHeight, 0);
+        this.#sheet.elements.scrollHolder.style.height = `${virtualHeight}px`;
 
-
-
-        const MAX_BROWSER_HEIGHT = 15000000;
-        const useScaling = rawTotalVirtualHeight > MAX_BROWSER_HEIGHT;
-
-        let scaleFactor = 1;
-        let totalVirtualHeight = rawTotalVirtualHeight;
-
-        if (useScaling) {
-            scaleFactor = MAX_BROWSER_HEIGHT / rawTotalVirtualHeight;
-            totalVirtualHeight = MAX_BROWSER_HEIGHT;
-        }
-
-        this.#sheet.elements.scrollHolder.style.height = `${totalVirtualHeight}px`;
-
-        const actualScrollTop = useScaling ? (scrollTop / scaleFactor) : scrollTop;
-        const clampedScrollTop = Math.min(actualScrollTop, rawTotalVirtualHeight);
-        //const clampedScrollTop = Math.min(rawTotalVirtualHeight, rawTotalVirtualHeight);
-
-        let accumulatedHeight = 0;
-        let startIndex = 0;
-
-        for (let i = 0; i < totalVirtualCount; i++) {
-            const h = itemHeights[i];
-            if (accumulatedHeight + h > clampedScrollTop) {
-                startIndex = i;
-                break;
-            }
-            accumulatedHeight += h;
-            startIndex = i;
-        }
-
-        const offsetY = clampedScrollTop - accumulatedHeight;
-        //trace.log(offsetY, scrollTop, actualScrollTop, rawTotalVirtualHeight, clampedScrollTop, accumulatedHeight);
         if (bodyContent) {
             bodyContent.querySelectorAll("tbody.body").forEach(($tbody) => {
-                $tbody.style.top = `-${Math.max(0, offsetY)}px`;
+                $tbody.style.top = `-${offsetY}px`;
             });
         }
 
         const targetEnd = Math.min(totalVirtualCount, startIndex + this.#sheet.viewport.tr.length);
         const renderedItems = allRenderItems.slice(startIndex, targetEnd);
 
-
-        //trace.log(allRenderItems.length, renderedItems.length, rawTotalVirtualHeight, sumHeight, this.#sheet.viewport.height, this.#sheet.viewport.fixedHeight);
-        //trace.log(renderedItems.length, allRenderItems.length, this.#cachedRowCount, totalVirtualCount, startIndex, this.#sheet.viewport.tr.length);
-
-
         if (renderedItems.length === 0) return;
 
+        const currentGen = this.#cellScheduler.nextGeneration();
 
         const headerGroupIds = [];//this.#getParentGroupIds(renderedItems, allRenderItems);
         const shouldHoldHeader = true;//this.#isShouldHoldHeader(renderedItems);
@@ -590,7 +525,8 @@ trace.log(firstItem.groupId, siblingGroupId);
                         const targetGroup = allRenderItems.find(item => item.groupId === targetGroupId && item.type === 'group');
                         if (targetGroup) {
                             const actualIndex = allRenderItems.indexOf(targetGroup);
-                            this.#bindGroupRowData($tr, allRenderItems, targetGroup.record, actualIndex);
+                            //this.#bindGroupRowData($tr, allRenderItems, targetGroup.record, actualIndex);
+                            this.#cellScheduler.bindGroupRow($tr, this.#chchedAllRecords, targetGroup.record, actualIndex, currentGen, true);
                         }
                     } else {
                         $tr.style.display = 'none';
@@ -649,7 +585,8 @@ trace.log(firstItem.groupId, siblingGroupId);
                             if (subIdx === depth) {
                                 tr.style.display = '';
 
-                                this.#bindGroupRowData(tr, allRenderItems, item.record, startIndex + itemIndex);
+                                //this.#bindGroupRowData(tr, allRenderItems, item.record, startIndex + itemIndex);
+                                this.#cellScheduler.bindGroupRow(tr, this.#chchedAllRecords, item.record, dataIndex, currentGen, true);
                             } else {
                                 tr.style.display = 'none';
                                 tr.dataset.matrixRow = null;
@@ -671,8 +608,7 @@ trace.log(firstItem.groupId, siblingGroupId);
                         } else {
                             tr.style.display = '';
                             const rowid = item.record.m._[NINE_TABLE.META.INDEX.ROWID];
-                            this.#bindRowData(tr, item.record, rowid, startIndex + itemIndex);
-                            //if (subIdx === templateLength - 1) vIndex++;
+                            this.#cellScheduler.bindRow(tr, item.record, rowid, dataIndex, currentGen, true);
                         }
                     }
                 });
@@ -680,6 +616,7 @@ trace.log(firstItem.groupId, siblingGroupId);
         });
 
         this.#sheet.selection.refresh();
+        this.#cellScheduler.scheduleIdleSync();
     };
 
 
@@ -688,57 +625,37 @@ trace.log(firstItem.groupId, siblingGroupId);
 
     #handleTreeScroll = (scrollTop, force = false) => {
         const allRenderItems = this.#sheet.view.getArray() || [];
-        const totalVirtualCount = allRenderItems.length;
+        const totalCount = allRenderItems.length;
 
-        if (totalVirtualCount === 0) {
+        if (totalCount === 0) {
             this.#sheet.elements.scrollHolder.style.height = '0px';
-            [
-                this.#sheet.elements.left?.tbody?.body,
-                this.#sheet.elements.body?.tbody?.body,
-                this.#sheet.elements.right?.tbody?.body
-            ].forEach(($tbody) => {
-                if (!$tbody || !$tbody.trs) return;
-                $tbody.trs.forEach($tr => {
-                    $tr.style.display = 'none';
-                    $tr.dataset.matrixRow = null;
-                    $tr.dataset.row = null;
-                    $tr.dataset.index = null;
-                });
-            });
+            this.#rowPool.hideAllRows();
             return;
         }
 
         const rowHeight = this.#sheet.template.height;
-        if (!rowHeight || rowHeight <= 0) return;
 
-        // 1. 전체 가상 스크롤 높이 계산 (모든 트리 노드가 동일한 rowHeight를 공유한다고 가정)
-        const rawTotalVirtualHeight = totalVirtualCount * rowHeight;
+        const fixedHeight = (this.#sheet.elements.body.thead?.offsetHeight || 0) +
+            (this.#sheet.elements.body.tfoot?.offsetHeight || 0) +
+            this.#sheet.elements.body.tbody.head.offsetHeight;
 
-        const MAX_BROWSER_HEIGHT = 15000000;
-        const useScaling = rawTotalVirtualHeight > MAX_BROWSER_HEIGHT;
+        const viewHeight = this.#sheet.querySelector('.ng-sheet-body').offsetHeight || 0;
+        const rawTotalHeight = Math.max(totalCount * rowHeight - (viewHeight - fixedHeight - rowHeight) - rowHeight, 0);
 
-        let scaleFactor = 1;
-        let totalVirtualHeight = rawTotalVirtualHeight;
+        const { virtualHeight, startIndex, offsetY } = VirtualScrollCalculator.calcFixedMetrics({
+            totalCount,
+            rowHeight,
+            rawTotalHeight,
+            scrollTop
+        });
 
-        if (useScaling) {
-            scaleFactor = MAX_BROWSER_HEIGHT / rawTotalVirtualHeight;
-            totalVirtualHeight = MAX_BROWSER_HEIGHT;
-        }
+        this.#sheet.elements.scrollHolder.style.height = `${virtualHeight}px`;
 
-        this.#sheet.elements.scrollHolder.style.height = `${totalVirtualHeight}px`;
-
-        const actualScrollTop = useScaling ? (scrollTop / scaleFactor) : scrollTop;
-        const clampedScrollTop = Math.min(actualScrollTop, rawTotalVirtualHeight);
-
-        // 2. GPU 가속을 위한 transform 적용 (미세 스크롤 보정)
         this.#sheet.elements.left.tbody.body.style.transform =
             this.#sheet.elements.body.tbody.body.style.transform =
-                this.#sheet.elements.right.tbody.body.style.transform = `translate3d(0px, -${clampedScrollTop % rowHeight}px, 0px)`;
+                this.#sheet.elements.right.tbody.body.style.transform = `translate3d(0px, -${offsetY}px, 0px)`;
 
-        const maxStartIndex = Math.max(0, totalVirtualCount - 1);
-        const startIndex = Math.max(0, Math.min(Math.floor(clampedScrollTop / rowHeight), maxStartIndex));
-
-        const firstTr = this.#element.firstTr;
+        const firstTr = this.#rowPool.firstTr;
         const currentStartIndex = firstTr && firstTr.dataset.index !== undefined && firstTr.dataset.index !== 'null'
             ? parseInt(firstTr.dataset.index, 10)
             : -1;
@@ -748,8 +665,10 @@ trace.log(firstItem.groupId, siblingGroupId);
         }
 
         const templateLength = this.#sheet.template.length || 1;
-        const targetEnd = Math.min(totalVirtualCount, startIndex + Math.ceil(this.#sheet.querySelector('.ng-sheet-body').clientHeight / rowHeight) + this.#BUFFER_ROW_COUNT);
+        const targetEnd = Math.min(totalCount, startIndex + Math.ceil(this.#sheet.querySelector('.ng-sheet-body').clientHeight / rowHeight) + this.#rowPool.bufferRowCount);
         const renderedItems = allRenderItems.slice(startIndex, targetEnd);
+
+        const currentGen = this.#cellScheduler.nextGeneration();
 
         // 3. 본문 렌더링 및 트리 노드 데이터 바인딩
         [
@@ -764,7 +683,7 @@ trace.log(firstItem.groupId, siblingGroupId);
                 const item = renderedItems[itemIndex];
                 const dataIndex = startIndex + itemIndex;
 
-                if (!item || dataIndex >= totalVirtualCount) {
+                if (!item || dataIndex >= totalCount) {
                     $tr.style.display = 'none';
                     $tr.dataset.matrixRow = null;
                     $tr.dataset.row = null;
@@ -773,129 +692,19 @@ trace.log(firstItem.groupId, siblingGroupId);
                 }
 
                 $tr.style.display = '';
-                const rowid = item.record?.m?._?.[NINE_TABLE.META.INDEX.ROWID] || '';
+                const rowid = item.record.m._[NINE_TABLE.META.INDEX.ROWID] || '';
 
-                //trace.log(item);
-
-                this.#bindTreeRowData($tr, item, rowid, dataIndex);
+                this.#cellScheduler.bindTreeRow($tr, item, rowid, dataIndex, currentGen, true);
             });
         });
 
         this.#sheet.selection.refresh();
+
+        this.#cellScheduler.scheduleIdleSync();
     };
 
-
-
-    #getCellCustomComp = ($cell) => {
-        if ($cell._customComp !== undefined) {
-            return $cell._customComp;
-        }
-
-        let found = null;
-        for (let i = 0; i < $cell.children.length; i++) {
-            const $el = $cell.children[i];
-            if ($el.tagName.toLowerCase().startsWith('cell-') && typeof $el.refresh === 'function') {
-                found = $el;
-                break;
-            }
-        }
-
-        $cell._customComp = found;
-        return found;
-    };
-
-    #bindRowData = ($tr, record, rowid, dataIndex) => {
-        const subRowIndex = parseInt($tr.dataset.subrow, 10) || 0;
-        const matrixRow = (dataIndex * this.#sheet.template.length) + subRowIndex;
-
-        $tr.dataset.index = dataIndex;
-        $tr.dataset.row = rowid;
-        $tr.dataset.matrixRow = matrixRow;
-        $tr.data = record;
-
-        Array.from($tr.cells).forEach(($cell) => {
-            $cell.dataset.index = dataIndex;
-            $cell.dataset.row = rowid;
-
-            const customComp = this.#getCellCustomComp($cell);
-            customComp?.refresh?.();
-        });
-    };
-
-    #bindTreeRowData = ($tr, treeNodeItem, rowid, dataIndex) => {
-
-        const subRowIndex = parseInt($tr.dataset.subrow, 10) || 0;
-        const matrixRow = (dataIndex * this.#sheet.template.length) + subRowIndex;
-
-        $tr.dataset.index = dataIndex;
-        $tr.dataset.row = rowid;
-        $tr.dataset.matrixRow = matrixRow;
-
-        // 트리 노드 메타 정보 및 실제 레코드 연결
-        $tr.data = treeNodeItem.record;
-        $tr.dataset.nodeId = treeNodeItem.nodeId;
-        $tr.dataset.depth = treeNodeItem.depth;
-        $tr.dataset.hasChildren = treeNodeItem.hasChildren;
-
-        Array.from($tr.cells).forEach(($cell) => {
-            $cell.dataset.index = dataIndex;
-            $cell.dataset.row = rowid;
-
-            const customComp = this.#getCellCustomComp($cell);
-            customComp?.refresh?.();
-        });
-    };
-
-    #bindGroupRowData = ($tr, allRenderItems, groupRecord, virtualIndex) => {
-
-        const subRowIndex = parseInt($tr.dataset.subrow, 10) || 0;
-        const matrixRow = (virtualIndex * this.#sheet.template.length) + subRowIndex;
-
-        const indices = groupRecord[GROUP_IDX.CHILDREN];
-        const childrenRecords = indices ? indices.map(idx => this.#chchedAllRecords[idx]).filter(Boolean) : [];
-
-        //trace.log(Array.isArray(childrenRecords));
-
-        $tr.dataset.virtualIndex = virtualIndex;
-        $tr.dataset.index = virtualIndex;
-        $tr.dataset.row = '';
-        $tr.dataset.matrixRow = matrixRow;
-        $tr.data = childrenRecords;//groupRecord;
-        $tr.dataset.groupId = groupRecord[GROUP_IDX.ID];
-
-        Array.from($tr.cells).forEach(($cell) => {
-            $cell.dataset.index = virtualIndex;
-            $cell.dataset.row = virtualIndex;
-
-            const customComp = this.#getCellCustomComp($cell);
-            customComp?.refresh?.();
-        });
-    };
 
     initialize = () => {
-
-        //this.#cachedTemplateHeight = null;
-        this.#containerTemplates.clear();
-
-        this.#element = {
-            scrollTables: this.#sheet.querySelectorAll('.ng-sheet-body table'),
-            firstTr: this.#sheet.querySelector('.ng-sheet-body .ng-container-body tbody.body tr'),
-        };
-
-        ['.ng-container-body', '.ng-container-left', '.ng-container-right'].forEach(selector => {
-            const container = this.#sheet.querySelector(`.ng-sheet-body ${selector}`);
-            if (!container) return;
-
-            const tableEl = container.querySelector('table');
-            if (!tableEl) return;
-
-            const tbody = tableEl.querySelector('tbody.body');
-            if (!tbody) return;
-
-            const trs = Array.from(tbody.querySelectorAll('tr'));
-            const templateTrs = trs.map(tr => tr.cloneNode(true));
-            this.#containerTemplates.set(selector, templateTrs);
-        });
 
         const bodyViewport = this.#sheet.querySelector('.ng-sheet-body');
 
@@ -903,8 +712,8 @@ trace.log(firstItem.groupId, siblingGroupId);
             this.#sheetHeight = bodyViewport.clientHeight;
             //trace.log("this.#sheetHeight", this.#sheetHeight, this.#sheet);
 
-            this.#measureAndCacheHeight();
-            this.#renderAllContainers();
+            this.#rowPool.updateRowCount();
+            this.#rowPool.renderAll();
 
             this.#enqueueScroll(bodyViewport.scrollTop, true);
 
@@ -933,278 +742,11 @@ trace.log(firstItem.groupId, siblingGroupId);
         }
     };
 
-    scrollToDataRow(dataRow, align = 'top', onRendered) {
-        const bodyViewport = this.#sheet.querySelector('.ng-sheet-body');
-        const viewRecords = this.#sheet.view.getArray();
-        const totalCount = viewRecords?.length || 0;
-
-        const targetRow = Math.max(0, Math.min(dataRow, totalCount - 1));
-        let targetScrollTop = 0;
-
-        const MAX_BROWSER_HEIGHT = 15000000;
-
-        if (this.#sheet.isGroupBy) {
-            const allRenderItems = this.#sheet.view.getArray() || [];
-            const templateTrs = Array.from(this.#sheet.sourceTable?.querySelectorAll('tbody.body tr') || []);
-            const templateLength = templateTrs.length || 1;
-
-            let accumulatedHeight = 0;
-            let currentDataCount = 0;
-
-            // 1. 전체 가상 높이(rawTotalVirtualHeight)를 구하기 위한 전체 높이 측정 또는 targetRow까지의 누적 높이
-            // 💡 주의: scaleFactor를 정확히 구하려면 "전체 콘텐츠의 총 높이"가 필요하므로
-            // 전체 뷰 아이템들의 총 높이를 먼저 구하거나 누적해야 합니다.
-            let totalGroupVirtualHeight = 0;
-            let targetAccumulatedHeight = 0;
-
-            for (let i = 0; i < targetRow; i++) {
-                const item = allRenderItems[i];
-
-                let itemTotalHeight = 0;
-                for (let subIdx = 0; subIdx < templateLength; subIdx++) {
-                    const tmplTr = templateTrs[subIdx];
-                    if (!tmplTr) continue;
-
-                    const isTrGroup = tmplTr.getAttribute('group-by') ? true : false;
-                    let isVisible = false;
-
-                    if (item.type === 'group') {
-                        if (isTrGroup) {
-                            const depth = item.record[GROUP_IDX.DEPTH];
-                            if (subIdx === depth) isVisible = true;
-                        }
-                    } else {
-                        if (!isTrGroup) isVisible = true;
-                    }
-
-                    if (isVisible) {
-                        if (isTrGroup) {
-                            const depth = item.record[GROUP_IDX.DEPTH];
-                            itemTotalHeight += this.#sheet.template.group.heights[depth];
-                        } else {
-                            const dataRowsHeight = this.#sheet.template.height - this.#sheet.template.group.height;
-                            itemTotalHeight += (this.#sheet.template.height - this.#sheet.template.group.height) / (this.#sheet.template.length - this.#sheet.template.group.length);
-                        }
-                    }
-                }
-
-                if (item.type === 'data') {
-                    if (currentDataCount === targetRow) {
-                        targetAccumulatedHeight = totalGroupVirtualHeight;
-                    }
-                    currentDataCount++;
-                }
-
-                totalGroupVirtualHeight += itemTotalHeight;
-            }
-
-            // 만약 targetRow가 마지막 인덱스이거나 하다면 보정
-            if (currentDataCount <= targetRow) {
-                targetAccumulatedHeight = totalGroupVirtualHeight;
-            }
-
-            // 2. 스케일링 적용 (MAX_BROWSER_HEIGHT 초과 시 압축)
-            const useScaling = totalGroupVirtualHeight > MAX_BROWSER_HEIGHT;
-            let scaleFactor = 1;
-            if (useScaling) {
-                scaleFactor = MAX_BROWSER_HEIGHT / totalGroupVirtualHeight;
-            }
-
-            targetScrollTop = Math.max(0, targetAccumulatedHeight * scaleFactor);
-
-        } else {
-            const rowHeight = this.#sheet.template.height;
-            const rawTargetScrollTop = targetRow * rowHeight;
-
-            const fixedHeight = (this.#sheet.elements.body.thead?.offsetHeight || 0) +
-                (this.#sheet.elements.body.tfoot?.offsetHeight || 0) +
-                this.#sheet.elements.body.tbody.head.offsetHeight;
-
-            const viewHeight = bodyViewport.offsetHeight || 0;
-            const rawTotalVirtualHeight = Math.max(totalCount * rowHeight - rowHeight + fixedHeight - viewHeight - rowHeight, 0);
-
-            const useScaling = rawTotalVirtualHeight > MAX_BROWSER_HEIGHT;
-
-            let scaleFactor = 1;
-            if (useScaling) {
-                scaleFactor = MAX_BROWSER_HEIGHT / rawTotalVirtualHeight;
-            }
-
-            targetScrollTop = rawTargetScrollTop * scaleFactor;
-        }
-
-        this.#isProgrammaticScroll = true;
-        bodyViewport.scrollTop = targetScrollTop;
-        this.#enqueueScroll(targetScrollTop);
-
-        requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-                this.#isProgrammaticScroll = false;
-                if (typeof onRendered === 'function') onRendered();
-            });
-        });
-    }
-
-
-
     destroy = () => {
+        this.#cellScheduler.destroy();
         if (this.#resizeObserver) {
             this.#resizeObserver.disconnect();
             this.#resizeObserver = null;
-        }
-    };
-
-    #measureAndCacheHeight = () => {
-        this.#updateRowCount();
-        return;
-        if (!this.#sheet.classList.contains('active')) return;
-
-        if (!this.#sheet.sourceTable) return;
-
-        const trTemplates = this.#sheet.sourceTable?.querySelectorAll('tbody.body tr');
-
-        const $tbody = this.#sheet.querySelector('.ng-container-body tbody.body');
-        if (!$tbody) return;
-
-        $tbody?.querySelectorAll('tr')?.forEach(tr => tr.remove());
-
-        const fragment = document.createDocumentFragment();
-        trTemplates.forEach($tr => fragment.appendChild($tr.cloneNode(true)));
-        $tbody?.appendChild(fragment);
-
-        const renderedTrs = $tbody.querySelectorAll('tr');
-
-        renderedTrs.forEach(tr => tr.remove());
-
-        this.#updateRowCount();
-    };
-
-    #updateRowCount = () => {
-
-        if (this.#sheet.viewport.innerHeight > 0 && this.#sheet.template.height > 0) {
-            const visibleRows = Math.ceil(this.#sheet.viewport.innerHeight / (this.#sheet.template.height - this.#sheet.template.group.height));
-
-            let dynamicBuffer = this.#BUFFER_ROW_COUNT;
-            if (this.#sheet.isGroupBy) {
-                const groupRows = Math.ceil(this.#sheet.viewport.innerHeight / this.#sheet.template.group.height) + this.#BUFFER_ROW_COUNT;
-                dynamicBuffer += (this.#sheet.viewport.group.length * groupRows);
-            }
-
-            this.#cachedRowCount = visibleRows + dynamicBuffer;
-        }
-    };
-
-    #renderAllContainers = () => {
-
-        ['.ng-container-body', '.ng-container-left', '.ng-container-right'].forEach(selector => {
-            const container = this.#sheet.querySelector(`.ng-sheet-body ${selector}`);
-            if (container && container.querySelector('tbody')) {
-                this.#renderRows(container);
-            }
-        });
-
-        this.#syncRowHeights();
-    };
-
-    #renderRows = (container) => {
-
-        let targetFixedType = null;
-        if (container.classList.contains('ng-container-left')) targetFixedType = 'left';
-        else if (container.classList.contains('ng-container-right')) targetFixedType = 'right';
-
-        const templateTrs = Array.from(this.#sheet.sourceTable.querySelectorAll('tbody.body tr')).map(tr => {
-            const clonedTr = tr.cloneNode(true);
-
-            if (targetFixedType === 'left') {
-                clonedTr.querySelectorAll('th,td').forEach($cell => {
-                    if ($cell.getAttribute('fixed') !== 'left') $cell.remove();
-                });
-            } else if (targetFixedType === 'right') {
-                clonedTr.querySelectorAll('th,td').forEach($cell => {
-                    if ($cell.getAttribute('fixed') !== 'right') $cell.remove();
-                });
-            } else {
-                clonedTr.querySelectorAll('[fixed=left], [fixed=right]').forEach($cell => {
-                    $cell.remove();
-                });
-            }
-
-            return clonedTr;
-        });
-
-        if (templateTrs.length === 0) return;
-
-        const targetTbody = container.querySelector('tbody.body');
-
-        targetTbody.querySelectorAll("tr").forEach(tr => tr.remove());
-
-        const fragment = document.createDocumentFragment();
-        for (let i = 0; i < this.#cachedRowCount; i++) {
-            templateTrs.forEach(tmpl => fragment.appendChild(tmpl.cloneNode(true)));
-        }
-
-        targetTbody.appendChild(fragment);
-
-        const fragment2 = document.createDocumentFragment();
-        let trIndex = 0;
-
-        const groupingTrs = templateTrs.filter(tmpl => tmpl.getAttribute('group-by') ? true : false);
-        const totalGroupingCount = groupingTrs.length;
-
-        templateTrs.forEach(tmpl => {
-            if (tmpl.getAttribute('group-by')) {
-                const $clonedTr = tmpl.cloneNode(true);
-
-                $clonedTr.style.position = 'relative';
-                $clonedTr.style.zIndex = (totalGroupingCount - trIndex) * 10;
-
-                fragment2.appendChild($clonedTr);
-                trIndex++;
-            }
-        });
-
-        const thead = container.querySelector('thead.foot');
-        if (thead) {
-            thead.querySelectorAll("tr").forEach(tr => tr.remove());
-            thead.appendChild(fragment2);
-        }
-
-
-        if (container.classList.contains('ng-container-body')) {
-            this.#element.firstTr = targetTbody.querySelector('tr');
-        }
-
-        targetTbody.trs = Array.from(container.querySelectorAll('tbody.body tr'));
-    };
-
-
-
-    #syncRowHeights = () => {
-        const leftTable = this.#sheet.querySelector('.ng-sheet-body .ng-container-left table');
-        const bodyTable = this.#sheet.querySelector('.ng-sheet-body .ng-container-body table');
-        const rightTable = this.#sheet.querySelector('.ng-sheet-body .ng-container-right table');
-
-        if (bodyTable) {
-            const leftRows = leftTable ? Array.from(leftTable.querySelectorAll('tbody tr')) : [];
-            const bodyRows = Array.from(bodyTable.querySelectorAll('tbody tr'));
-            const rightRows = rightTable ? Array.from(rightTable.querySelectorAll('tbody tr')) : [];
-
-            const maxRows = Math.max(leftRows.length, bodyRows.length, rightRows.length);
-
-            for (let i = 0; i < maxRows; i++) {
-                const heights = [
-                    leftRows[i]?.getBoundingClientRect().height || 0,
-                    bodyRows[i]?.getBoundingClientRect().height || 0,
-                    rightRows[i]?.getBoundingClientRect().height || 0
-                ];
-                const maxHeight = Math.max(...heights);
-
-                if (maxHeight > 0) {
-                    if (leftRows[i]) leftRows[i].style.height = `${maxHeight}px`;
-                    if (bodyRows[i]) bodyRows[i].style.height = `${maxHeight}px`;
-                    if (rightRows[i]) rightRows[i].style.height = `${maxHeight}px`;
-                }
-            }
         }
     };
 
@@ -1227,11 +769,10 @@ trace.log(firstItem.groupId, siblingGroupId);
 
                 if (height > 0 && this.#sheetHeight !== height) {
                     this.#sheetHeight = height;
-                    //trace.log("this.#sheetHeight", this.#sheetHeight);
-                    this.#updateRowCount();
+                    this.#rowPool.updateRowCount();
 
                     if (this.#sheet.template.height !== null) {
-                        this.#renderAllContainers();
+                        this.#rowPool.renderAll();
                         this.refresh();
                     }
                 }
