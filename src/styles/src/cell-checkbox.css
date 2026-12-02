@@ -16,6 +16,11 @@ cell-checkbox {
     }
 }
 
+.CELL-CHECKBOX[disabled="true"] {
+    label {
+        opacity: 0.5;
+    }
+}
 
 .CELL-CHECKBOX {
     cell-checkbox {

@@ -31,5 +31,5 @@ example/**/data/json/
 example/**/data/json2/
 example/**/_data/json/
 example/**/_data/json2/
-docs/**/json/
-docs/**/json2/
+#docs/**/json/
+#docs/**/json2/
