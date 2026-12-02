@@ -1,0 +1,9 @@
+{
+  "mode": "chunked",
+  "totalCount": 100000,
+  "chunkSize": 50000,
+  "files": [
+    "random_part_0.json",
+    "random_part_1.json"
+  ]
+}
