@@ -1,5 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPT_PATH = fileURLToPath(import.meta.url);
+const FORCE = process.argv.includes('--force');
+const MAX_AGE_MS = 0; // 0이면 만료 없음. 예: 7 * 24 * 60 * 60 * 1000 (7일)
 
 const COUNT = Number(process.argv[2] || 1000000);
 const OUT_TARGET = path.resolve(process.argv[3] || 'public/json/example-data.json');
@@ -202,6 +207,67 @@ function cleanupStaleParts(outDir, activeFileSet) {
 	}
 }
 
+function isChunkCacheValid(manifestPath, outDir, count, chunkSize) {
+	if (FORCE) return false;
+	if (!fs.existsSync(manifestPath)) return false;
+
+	let manifest;
+	try {
+		manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+	} catch {
+		return false;
+	}
+
+	if (
+		manifest?.mode !== 'chunked' ||
+		manifest?.totalCount !== count ||
+		manifest?.chunkSize !== chunkSize ||
+		!Array.isArray(manifest?.files) ||
+		manifest.files.length === 0
+	) {
+		return false;
+	}
+
+	const scriptMtime = fs.statSync(SCRIPT_PATH).mtimeMs;
+	const manifestMtime = fs.statSync(manifestPath).mtimeMs;
+	if (manifestMtime < scriptMtime) return false;
+
+	if (MAX_AGE_MS > 0 && Date.now() - manifestMtime > MAX_AGE_MS) {
+		return false;
+	}
+
+	for (const fileName of manifest.files) {
+		const partPath = path.join(outDir, fileName);
+		if (!fs.existsSync(partPath)) return false;
+		const partStat = fs.statSync(partPath);
+		if (partStat.size === 0 || partStat.mtimeMs < scriptMtime) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+function isSingleCacheValid(targetPath, count) {
+	if (FORCE) return false;
+	if (!fs.existsSync(targetPath)) return false;
+
+	const scriptMtime = fs.statSync(SCRIPT_PATH).mtimeMs;
+	const stat = fs.statSync(targetPath);
+	if (stat.size === 0 || stat.mtimeMs < scriptMtime) return false;
+
+	if (MAX_AGE_MS > 0 && Date.now() - stat.mtimeMs > MAX_AGE_MS) {
+		return false;
+	}
+
+	try {
+		const parsed = JSON.parse(fs.readFileSync(targetPath, 'utf8'));
+		return Array.isArray(parsed) && parsed.length === count;
+	} catch {
+		return false;
+	}
+}
+
 async function generateRandomDataJson() {
 	if (!Number.isInteger(COUNT) || COUNT <= 0) {
 		throw new Error(`Invalid COUNT argument: ${process.argv[2]}`);
@@ -217,6 +283,12 @@ async function generateRandomDataJson() {
 		const manifestPath = OUT_TARGET.endsWith('.json')
 			? OUT_TARGET
 			: path.join(outDir, 'example-data.json');
+
+		if (isChunkCacheValid(manifestPath, outDir, COUNT, CHUNK_SIZE)) {
+			console.log(`Skip generation: valid chunked data already exists (${manifestPath})`);
+			return;
+		}
+
 		fs.mkdirSync(outDir, { recursive: true });
 
 		const files = [];
@@ -251,6 +323,11 @@ async function generateRandomDataJson() {
 		console.timeEnd(`generate-random-json (${COUNT})`);
 		console.log(`Saved manifest: ${manifestPath}`);
 		console.log(`Saved ${files.length} chunks in: ${outDir}`);
+		return;
+	}
+
+	if (isSingleCacheValid(OUT_TARGET, COUNT)) {
+		console.log(`Skip generation: valid single JSON already exists (${OUT_TARGET})`);
 		return;
 	}
 

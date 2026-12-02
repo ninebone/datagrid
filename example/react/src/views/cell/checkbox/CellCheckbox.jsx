@@ -57,16 +57,16 @@ const CheckBox = () => {
 					<tbody>
 					<tr>
 						<td data-bind="NAME"></td>
-						<td cell-type="checkbox" data-bind="sel1" update-row-state="false"></td>
-						<td cell-type="checkbox" data-bind="sel2"></td>
+						<td cell-type="checkbox" data-bind="SEX" ></td>
+						<td cell-type="checkbox" data-bind="sel2" update-row-state="false"></td>
 						<td cell-type="checkbox" data-bind="sel3" enable="data.REC1 > 70 ? true : false;"></td>
 						<td cell-type="checkbox" data-bind="sel4" visible="data.REC1 > 70 ? true : false;"></td>
 						<td cell-type="checkbox" data-bind="CHK1" text-align="left"></td>
 						<td cell-type="checkbox" data-bind="CHK1" text-align="center"></td>
 						<td cell-type="checkbox" data-bind="CHK1" text-align="right"></td>
-						<td cell-type="checkbox" data-bind="CHK2" true-value="M" false-value="F"></td>
-						<td cell-type="checkbox" data-bind="CHK2" text-align="right" true-value="M" false-value="F" true-text="Male" false-text="Female"></td>
-						<td cell-type="checkbox" data-bind="CHK3" is-radio="true"></td>
+						<td cell-type="checkbox" data-bind="CHK1" true-value="M" false-value="F"></td>
+						<td cell-type="checkbox" data-bind="CHK1" text-align="right" true-value="M" false-value="F" true-text="Male" false-text="Female"></td>
+						<td cell-type="checkbox" data-bind="CHK1" is-radio="true"></td>
 					</tr>
 					</tbody>
 				</table>

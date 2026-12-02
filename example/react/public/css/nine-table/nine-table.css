@@ -272,13 +272,17 @@ thead tr {
 }
 
 
-
-
-
 /**
 *:focus {
     border: 1px solid red !important;
 } */
 
 
+
+/** apply */
+.CELL-CHECKBOX[disabled="true"] {
+    label {
+        opacity: 0.5;
+    }
+}
 

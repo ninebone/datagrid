@@ -32,7 +32,7 @@ const InputText = () => {
 				<table row-indicator="true" edit-trigger="click" caption="Edit on Click">
 					<colgroup>
 						<col width="100"/>
-						<col width="50"/>
+						<col width="100"/>
 						<col width="50"/>
 						<col width="50"/>
 						<col width="50"/>
@@ -46,7 +46,7 @@ const InputText = () => {
 					<thead>
 					<tr>
 						<th rowSpan="2">NAME</th>
-						<th rowSpan="2">AGE</th>
+						<th rowSpan="2">SEX</th>
 						<th colSpan="3">text-align</th>
 						<th colSpan="1" rowSpan="2">maxbyte=15</th>
 						<th colSpan="3">validator</th>
@@ -65,7 +65,7 @@ const InputText = () => {
 					<tbody>
 					<tr>
 						<td data-bind="NAME"></td>
-						<td data-bind="AGE"></td>
+						<td data-bind="SEX" cell-type="checkbox" true-value="M" false-value="F" true-text="Male" false-text="Female" enable="data.REC1 > 70 ? true : false;"></td>
 						<td data-bind="REC1" cell-type="input" text-align="left"></td>
 						<td data-bind="REC2" cell-type="input" text-align="center"></td>
 						<td data-bind="REC3" cell-type="input" text-align="right"></td>
@@ -95,7 +95,7 @@ const InputText = () => {
 					<thead>
 					<tr>
 						<th rowSpan="2">NAME</th>
-						<th rowSpan="2">AGE</th>
+						<th rowSpan="2">SEX</th>
 						<th colSpan="3">text-align</th>
 						<th colSpan="1" rowSpan="2">maxbyte=15</th>
 						<th colSpan="3">validator</th>

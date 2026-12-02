@@ -26,3 +26,10 @@ example/react/node_modules/
 dist/
 example/dist/
 example/react/dist/
+
+example/**/data/json/
+example/**/data/json2/
+example/**/_data/json/
+example/**/_data/json2/
+#docs/**/json/
+#docs/**/json2/

@@ -313,6 +313,8 @@
 
 <script>
 
+    const DATA_CNT = 100_000;
+
     const grd = document.querySelector("nine-table");
 
     grd.provider.add({
@@ -321,7 +323,10 @@
         },
     });
 
-    grd.data.set(exampleData.generateRandomData(10000));
+    grd.addEventListener("load", async () => {
+        const rows = await exampleData.generateRandomData(DATA_CNT);
+		grd.data.set(rows);
+    });
 
 </script>
 

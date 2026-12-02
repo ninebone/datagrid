@@ -99,7 +99,7 @@
 
 <script>
 
-    const DATA_CNT = 100000;
+    const DATA_CNT = 100_000;
 
     const grd = document.querySelector("nine-table");
 
@@ -110,7 +110,7 @@
     });
 
     grd.addEventListener("load", async () => {
-        const rows = await exampleData.loadJsonData('/datagrid/example/vanilla/_data/json/example-data.json', { limit: DATA_CNT });
+        const rows = await exampleData.generateRandomData(DATA_CNT);
 		grd.data.set(rows);
     });
 
