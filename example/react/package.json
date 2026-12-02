@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "predev": "node ../scripts/generate-json.mjs 100000 public/data/json/example-data.json 50000",
-    "prebuild": "node ../scripts/generate-json.mjs 100000 public/data/json/example-data.json 50000",
+    "gen:data": "node ../scripts/generate-json.mjs 100000 public/data/json/example-data.json 50000 && node ../scripts/generate-json-2.mjs 100000 public/data/json2/example-data.json 50000",
+    "predev": "npm run gen:data",
+    "prebuild": "npm run gen:data",
     "build": "vite build",
-    "gen:data": "node ../scripts/generate-json.mjs 100000 public/data/json/example-data.json 50000",
     "lint": "oxlint",
     "preview": "vite preview"
   },
