@@ -57,6 +57,7 @@
     "jspdf": "^4.2.1"
   },
   "overrides": {
-    "unzipper": ">=0.12.4"
+    "unzipper": ">=0.12.4",
+    "glob": ">=14.0.6"
   }
 }
