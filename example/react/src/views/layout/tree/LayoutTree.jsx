@@ -3,14 +3,11 @@ import { exampleData, fetchMessages } from '@/_data/example-data.js';
 import "@ninebone/datagrid";
 
 const Overview = () => {
-	const DATA_CNT = 1_000;
+	const DATA_CNT = 10_000;
 	const tableRef = useRef(null);
 
 	const selectList = (params = {}) => {
-		tableRef.current.loading = true;
-		setTimeout(() => {
-			tableRef.current.data.set(exampleData.generateRandomTree(DATA_CNT));
-		});
+		tableRef.current.data.set(exampleData.generateRandomTree(DATA_CNT));
 	};
 
 	const handleEn = () => {

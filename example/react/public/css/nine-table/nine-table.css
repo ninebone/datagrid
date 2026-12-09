@@ -271,7 +271,6 @@ thead tr {
     height: 32px;
 }
 
-
 /**
 *:focus {
     border: 1px solid red !important;
@@ -279,10 +278,5 @@ thead tr {
 
 
 
-/** apply */
-.CELL-CHECKBOX[disabled="true"] {
-    label {
-        opacity: 0.5;
-    }
-}
+
 

@@ -13,6 +13,19 @@ export class SheetAPI {
         //this.#resetElements();
     }
 
+    #scrollTo = (index, callback) => {
+
+        this.#sheet.rowManager.scrollToIndex(index);
+
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                if (typeof callback === 'function') {
+                    callback();
+                }
+            });
+        });
+    };
+
     #resetElements = () => {
         this.#elements = {
             viewport: this.#sheet.querySelector('.ng-sheet-body'),
@@ -168,7 +181,7 @@ export class SheetAPI {
             return Math.floor(this.#sheet.selection.minRow / this.#sheet.template.length);
         },
         focus: async (index, callback) => {
-            // 1. 화면에 안 보이면 moveTo 완료를 기다림
+            // 1. 화면에 안 보이면 moveTo 완료를
             if (!this.#sheet.row.isVisible(index)) {
                 await new Promise((resolve) => {
                     this.#sheet.row.moveTo(index, () => {
@@ -239,9 +252,13 @@ export class SheetAPI {
             if (this.#sheet.row.isVisible(index)) {
                 if (typeof callback === 'function') callback();
             } else {
-                this.#sheet.scrollTo(index, () => {
+                this.#scrollTo(index, () => {
                     if (typeof callback === 'function') callback();
                 });
+                /**
+                this.#sheet.scrollTo(index, () => {
+                    if (typeof callback === 'function') callback();
+                }); */
             }
         },
         insert: (index, dataSource, updateState = true) => {

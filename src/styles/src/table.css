@@ -22,10 +22,10 @@ table {
 }
 
 
-table[row-indicator="false"] {
-    col[data-col="0"] {
+table:is([row-indicator="false"], :not([row-indicator])) {
+    [data-col="0"] {
         display: none;
-    };
+    }
 }
 
 nine-table-sheet[auto-fit-col="true"] table {

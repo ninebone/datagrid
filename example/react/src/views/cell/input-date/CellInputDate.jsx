@@ -3,11 +3,12 @@ import { exampleData } from '@/_data/example-data.js';
 import "@ninebone/datagrid";
 
 const InputDate = () => {
-	const DATA_CNT = 100_000;
+	const DATA_CNT = 10_000;
 	const tableRef = useRef(null);
 
 	const selectList = async (params = {}) => {
-		const rows = await exampleData.loadJsonData('/data/json/example-data.json', { limit: DATA_CNT });
+		//const rows = await exampleData.loadJsonData('/data/json/example-data.json', { limit: DATA_CNT });
+		const rows = await exampleData.generateRandomData(DATA_CNT);
 		tableRef.current.data.set(rows);
 	};
 

@@ -12,7 +12,30 @@ const CHUNK_SIZE = Number(process.argv[4] || 0); // 0이면 단일 파일, 예: 
 
 const SEXES = ['M', 'F'];
 const STATUSES = ['', 'C', 'W'];
-const DEPARTS = ['', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
+const ORG_TREE = [
+	{
+		COMPANY: 'NINE',
+		departs: [
+			{ dept: 'A', teams: ['A1', 'A2'] }, // Planning
+			{ dept: 'B', teams: ['B1', 'B2'] }, // Development
+		],
+	},
+	{
+		COMPANY: 'LAB',
+		departs: [
+			{ dept: 'C', teams: ['C1', 'C2'] }, // Design
+			{ dept: 'D', teams: ['D1', 'D2'] }, // Marketing
+		],
+	},
+	{
+		COMPANY: 'CORE',
+		departs: [
+			{ dept: 'E', teams: ['E1', 'E2'] }, // Sales
+			{ dept: 'F', teams: ['F1', 'F2'] }, // HR
+		],
+	},
+];
+const DEPART2_LIST = ['', 'G1', 'G2', 'G3'];
 const COLOR3_CODES = [
 	'#0000ff', '#000000', '#808080', '#c0c0c0', '#ffff00', '#ffa500', '#800080', '#ffc0cb',
 	'#a52a2a', '#00ffff', '#800000', '#008000', '#000080', '#808000', '#ffd700', '#4b0082',
@@ -73,6 +96,22 @@ const randomRemark = () => {
 	return lines.join('\n');
 };
 
+function getOrgByIndex(i) {
+	const teamBlock = 10;
+	const deptBlock = teamBlock * 2;
+	const companyBlock = deptBlock * 2;
+
+	const compObj = ORG_TREE[Math.floor(i / companyBlock) % ORG_TREE.length];
+	const deptObj = compObj.departs[Math.floor((i % companyBlock) / deptBlock) % compObj.departs.length];
+	const team = deptObj.teams[Math.floor((i % deptBlock) / teamBlock) % deptObj.teams.length];
+
+	return {
+		COMPANY: compObj.COMPANY,
+		depart: deptObj.dept,
+		depart1: team,
+	};
+}
+
 function buildRow(i) {
 	const name = [4, 13, 100].includes(i)
 		? 'nandoo'
@@ -84,9 +123,11 @@ function buildRow(i) {
 	const hour = lpad(randInt(23) + 1, 2);
 	const minute = lpad(randInt(59) + 1, 2);
 	const week = lpad(randInt(52) + 1, 2);
+	const { COMPANY, depart, depart1 } = getOrgByIndex(i);
 
 	const row = {
 		ORDER: i + 1,
+		COMPANY,
 		NAME: name,
 		PIC: `images/pic/pic_${randInt(20)}.jpg`,
 		SEX: SEXES[randInt(SEXES.length)],
@@ -97,9 +138,9 @@ function buildRow(i) {
 		COLOR2: randomHexColor(),
 		COLOR3: COLOR3_CODES[randInt(COLOR3_CODES.length)],
 		STATUS: STATUSES[randInt(STATUSES.length)],
-		DEPART: DEPARTS[randInt(DEPARTS.length)],
-		DEPART1: DEPARTS[randInt(DEPARTS.length)],
-		DEPART2: DEPARTS[randInt(DEPARTS.length)],
+		DEPART: depart,
+		DEPART1: depart1,
+		DEPART2: DEPART2_LIST[randInt(DEPART2_LIST.length)],
 		BIRTH_YMD: `${year}-${month}-${day}`,
 		BIRTH_DT: `${year}-${month}-${day}T${hour}:${minute}`,
 		M: `${year}-${month}`,
