@@ -50,7 +50,7 @@ export class Toolbar extends HTMLElement {
         const titleEl = this.querySelector('.ng-toolbar-title');
         if (titleEl) {
             titleEl.addEventListener('dblclick', () => {
-                const link = '<font color="green">https://www.ninegrid.net</font>';
+                const link = '';
                 const currentCaption = this.#host.getAttribute('caption') || '';
                 titleEl.innerHTML = titleEl.innerHTML === link ? currentCaption : link;
             });
