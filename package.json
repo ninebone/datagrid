@@ -51,9 +51,12 @@
     "vite": "^8.3.5"
   },
   "dependencies": {
-    "@ninebone/core": "^0.0.3",
+    "@ninebone/core": "^0.0.5",
     "exceljs": "^4.4.0",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1"
+  },
+  "overrides": {
+    "unzipper": ">=0.12.4"
   }
 }
