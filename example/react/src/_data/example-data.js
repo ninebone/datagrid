@@ -87,18 +87,42 @@ const getRandomRemark = () => {
     return v.trim();
 };
 
+const getCommonCodeValues = (group, { includeEmpty = false, fallbackGroup = null } = {}) => {
+    let list = exampleData.generateCommonCode(group);
+    if ((!list || list.length === 0) && fallbackGroup) {
+        list = exampleData.generateCommonCode(fallbackGroup);
+    }
+    const codes = (list || []).map((item) => item.code);
+    return includeEmpty ? ["", ...codes] : codes;
+};
+
 const exampleData = {
 
     generateCommonCode(group) {
         const masterCommonCodes = [
+            { group: 'COMPANY', code: 'NINE', codename: 'Ninebone' },
+            { group: 'COMPANY', code: 'LAB', codename: 'Nine Lab' },
+            { group: 'COMPANY', code: 'CORE', codename: 'Nine Core' },
+
             { group: 'DEPART', code: 'A', codename: 'Planning' },
             { group: 'DEPART', code: 'B', codename: 'Development' },
             { group: 'DEPART', code: 'C', codename: 'Design' },
             { group: 'DEPART', code: 'D', codename: 'Marketing' },
             { group: 'DEPART', code: 'E', codename: 'Sales' },
             { group: 'DEPART', code: 'F', codename: 'HR' },
-            { group: 'STATUS', code: 'C', codename: 'Completed' },
-            { group: 'STATUS', code: 'W', codename: 'Wating' },
+
+            { group: 'DEPART1', code: 'A1', codename: 'Strategy' },
+            { group: 'DEPART1', code: 'A2', codename: 'Product Ops' },
+            { group: 'DEPART1', code: 'B1', codename: 'Frontend' },
+            { group: 'DEPART1', code: 'B2', codename: 'Backend' },
+            { group: 'DEPART1', code: 'C1', codename: 'UX/UI' },
+            { group: 'DEPART1', code: 'C2', codename: 'Brand System' },
+            { group: 'DEPART1', code: 'D1', codename: 'Growth' },
+            { group: 'DEPART1', code: 'D2', codename: 'Content' },
+            { group: 'DEPART1', code: 'E1', codename: 'Enterprise' },
+            { group: 'DEPART1', code: 'E2', codename: 'Partner' },
+            { group: 'DEPART1', code: 'F1', codename: 'Recruiting' },
+            { group: 'DEPART1', code: 'F2', codename: 'People Ops' },
 
             { group: 'SHIFT', code: 'D', codename: 'Day' },
             { group: 'SHIFT', code: 'E', codename: 'Evening' },
@@ -139,6 +163,12 @@ const exampleData = {
         ];
 
         return masterCommonCodes.filter(item => item.group === group);
+    },
+    getCommonCode(group, code) {
+        const arr = exampleData.generateCommonCode(group);
+        const o = arr.filter(item => item.code === code);
+
+        return o[0].codename;
     },
     getMessage(lang, code) {
         const messages = [
@@ -224,7 +254,31 @@ const exampleData = {
             [1000000, 300000000, 50000],
         ];
 
+        const companyCodes = getCommonCodeValues("COMPANY");
+        const departCodes = getCommonCodeValues("DEPART", { includeEmpty: false });
+        const depart1Codes = getCommonCodeValues("DEPART1", { includeEmpty: false });
+        const depart2Codes = getCommonCodeValues("DEPART2", { includeEmpty: false, fallbackGroup: "DEPART1" });
+
+        // suppress 테스트용: 일정 행 수마다 같은 값 유지
+        let currentCompany = getRandom(companyCodes);
+        let currentDepart = getRandom(departCodes);
+        let currentDepart1 = getRandom(depart1Codes);
+        let currentDepart2 = getRandom(depart2Codes);
+
         for (let i = 0; i < cnt; i++) {
+            if (i > 0 && i % 10 === 0) {
+                currentCompany = getRandom(companyCodes);
+            }
+            if (i > 0 && i % 5 === 0) {
+                currentDepart = getRandom(departCodes);
+            }
+            if (i > 0 && i % 3 === 0) {
+                currentDepart1 = getRandom(depart1Codes);
+            }
+            if (i > 0 && i % 2 === 0) {
+                currentDepart2 = getRandom(depart2Codes);
+            }
+
             const name = [4, 13, 100].includes(i) ? 'nandoo' : getRandomName();
             const row = {
                 ORDER: i + 1,
@@ -238,9 +292,10 @@ const exampleData = {
                 COLOR2: getRandomHearColor(),
                 COLOR3: getRandomHearColor3(),
                 STATUS: getRandom(["", "C", "W"]),
-                DEPART: getRandom(["", "A", "B", "C", "D", "E", "F", "G"]),
-                DEPART1: getRandom(["", "A", "B", "C", "D", "E", "F", "G"]),
-                DEPART2: getRandom(["", "A", "B", "C", "D", "E", "F", "G"]),
+                COMPANY: currentCompany,
+                DEPART: currentDepart,
+                DEPART1: currentDepart1,
+                DEPART2: currentDepart2,
                 BIRTH_YMD: `${getRandomInt(60) + 1950}-${nine.lpad(getRandomInt(12) + 1, 2)}-${nine.lpad(getRandomInt(28) + 1, 2)}`,
                 BIRTH_DT: `${getRandomInt(60) + 1950}-${nine.lpad(getRandomInt(12) + 1, 2)}-${nine.lpad(getRandomInt(28) + 1, 2)}T${nine.lpad(getRandomInt(23) + 1, 2)}:${nine.lpad(getRandomInt(59) + 1, 2)}`,
                 M: `${getRandomInt(60) + 1950}-${nine.lpad(getRandomInt(12) + 1, 2)}`,
@@ -292,7 +347,7 @@ const exampleData = {
                 TEL: getRandomTel(),
                 EMAIL: getRandomEmail(name, i),
                 STATUS: getRandom(["", "C", "W"]),
-                DEPART: getRandom(["", "A", "B", "C", "D", "E", "F"]),
+                DEPART: getRandom(["", "A", "B", "C", "D", "E", "F", "G"]),
                 //SHIFT: getRandom(["D", "E", "N", "O", "V", "S"]),
                 ...days,
                 D_CSV: dayValues.join(","),
@@ -301,102 +356,79 @@ const exampleData = {
 
         return data;
     },
-    generateRandomTree(totalCount) {
-        let data = [];
+    generateRandomTree(totalCount, { minChildren = 1, maxChildren = 10, maxDepth = 5 } = {}) {
+        if (totalCount <= 0) return [];
+
+        const data = [];
         let idCounter = 1;
-        let createdCount = 0;
+        const amtRanges = [
+            [100000, 100000000, 10000],
+            [500000, 50000000, 10000],
+            [1000000, 300000000, 50000],
+        ];
 
-        const rootCount = Math.max(1, Math.floor(totalCount * 0.05));
-        let level0Queue = [];
-
-        for (let i = 0; i < rootCount && createdCount < totalCount; i++) {
-            const id = `node_${idCounter++}`;
+        const createNode = (parentId1, depth, ageBase, ageRange) => {
+            const nodeId1 = `node_${idCounter++}`;
+            const name = getRandomName();
             const node = {
-                id: id,
-                parentId: null,
-                NAME: getRandomName(),
-                AGE: 30 + getRandomInt(30),
-                REC1: getRandomInt(101),
-                REC2: getRandomInt(101),
-                REC3: getRandomInt(101),
-                AMT1: getRandomAmount(),
+                id1: nodeId1,
+                nodeId1,
+                parentId1,
+                depth,
+                NAME: name,
+                PIC: getAssetUrl(`images/pic/pic_${getRandomInt(20)}.jpg`),
+                EMAIL: getRandomEmail(name, 0),
+                STATUS: getRandom(["", "C", "W"]),
             };
-            data.push(node);
-            createdCount++;
-            level0Queue.push({ id, depth: 0 });
+
+            for (let m = 1; m <= 12; m++) {
+                const [min, max, step] = amtRanges[(m - 1) % amtRanges.length];
+                node[`AMT${m}`] = getRandomAmount(min, max, step);
+            }
+
+            return node;
+        };
+
+        // 1. 루트 노드 생성 (전체 데이터의 약 5~10%, 최소 1개)
+        const rootCount = Math.max(1, Math.min(totalCount, Math.floor(totalCount * 0.02)));
+        //const rootCount = Math.max(1, Math.min(totalCount, 20));
+        const queue = [];
+
+        for (let i = 0; i < rootCount; i++) {
+            const root = createNode(null, 0, 30, 30);
+            data.push(root);
+            queue.push(root);
         }
 
-        let level1Queue = [];
-        for (let root of level0Queue) {
-            if (createdCount >= totalCount) break;
-            const childCount = getRandomInt(4) + 2; // 루트당 2~5개의 자식 랜덤
-            for (let j = 0; j < childCount && createdCount < totalCount; j++) {
-                const nodeId = `node_${idCounter++}`;
-                const node = {
-                    nodeId: nodeId,
-                    parentId: root.nodeId,
-                    NAME: getRandomName(),
-                    AGE: 25 + getRandomInt(25),
-                    REC1: getRandomInt(101),
-                    REC2: getRandomInt(101),
-                    REC3: getRandomInt(101),
-                    AMT1: getRandomAmount(),
-                };
-                data.push(node);
-                createdCount++;
-                level1Queue.push({ nodeId, depth: 1 });
+        // 2. BFS 방식으로 큐에서 부모를 꺼내 최소 minChildren 이상 자식을 먼저 배분
+        let head = 0;
+        while (data.length < totalCount && head < queue.length) {
+            const parent = queue[head++];
+
+            // 최대 깊이에 도달했으면 자식을 만들지 않고 건너뜀
+            if (parent.depth >= maxDepth) continue;
+
+            const remaining = totalCount - data.length;
+            const desiredChildren = minChildren + getRandomInt(maxChildren - minChildren + 1);
+            const childCount = Math.min(remaining, desiredChildren);
+
+            for (let i = 0; i < childCount; i++) {
+                const child = createNode(parent.nodeId1, parent.depth + 1, 20, 35);
+                data.push(child);
+
+                if (child.depth < maxDepth) {
+                    queue.push(child);
+                }
             }
         }
 
-        // 3단계: Level 1 노드들에게 손자(Level 2) 생성 (최소 3단계 완성)
-        let level2Queue = [];
-        for (let l1Node of level1Queue) {
-            if (createdCount >= totalCount) break;
-            const grandchildCount = getRandomInt(4); // 0~3개의 손자 랜덤
-            for (let k = 0; k < grandchildCount && createdCount < totalCount; k++) {
-                const nodeId = `node_${idCounter++}`;
-                const node = {
-                    nodeId: nodeId,
-                    parentId: l1Node.nodeId,
-                    NAME: getRandomName(),
-                    AGE: 20 + getRandomInt(20),
-                    REC1: getRandomInt(101),
-                    REC2: getRandomInt(101),
-                    REC3: getRandomInt(101),
-                    AMT1: getRandomAmount(),
-                };
-                data.push(node);
-                createdCount++;
-                level2Queue.push({ nodeId, depth: 2 });
-            }
-        }
-
-        let parentPool = [...level1Queue, ...level2Queue];
-
-        while (createdCount < totalCount && parentPool.length > 0) {
-            const parentIndex = getRandomInt(parentPool.length);
-            const parent = parentPool[parentIndex];
-
-            const batchCount = getRandomInt(4) + 1;
-
-            for (let m = 0; m < batchCount && createdCount < totalCount; m++) {
-                const nodeId = `node_${idCounter++}`;
-                const newDepth = parent.depth + 1;
-                const node = {
-                    nodeId: nodeId,
-                    parentId: parent.nodeId,
-                    depth: newDepth,
-                    NAME: getRandomName(),
-                    AGE: 20 + getRandomInt(40),
-                    REC1: getRandomInt(101),
-                    REC2: getRandomInt(101),
-                    REC3: getRandomInt(101),
-                    AMT1: getRandomAmount(),
-                };
-                data.push(node);
-                createdCount++;
-                parentPool.push({ nodeId, depth: newDepth });
-            }
+        // 3. 큐가 소진되었는데도 totalCount가 남았다면(maxDepth 제한 등) 기존 노드에 고르게 추가
+        let idx = 0;
+        while (data.length < totalCount && data.length > 0) {
+            const parent = data[idx % data.length];
+            const child = createNode(parent.nodeId1, (parent.depth ?? 0) + 1, 20, 35);
+            data.push(child);
+            idx++;
         }
 
         return data;

@@ -10,6 +10,45 @@
   },
   {
     "level": 1,
+    "id": "tree-view",
+    "path": null,
+    "parentId": null,
+    "name": "Tree",
+    "desc": "Tree",
+    "class": "icon-folder"
+  },
+  {
+    "level": 2,
+    "id": "suppress",
+    "path": "/tree/suppress",
+    "parentId": "tree-view",
+    "name": "Suppress",
+    "desc": "Suppress",
+    "class": "icon-none",
+    "is-nine": true
+  },
+  {
+    "level": 2,
+    "id": "tree",
+    "path": "/tree/tree",
+    "parentId": "tree-view",
+    "name": "Tree",
+    "desc": "Tree",
+    "class": "icon-none",
+    "is-nine": true
+  },
+  {
+    "level": 2,
+    "id": "tree",
+    "path": "/tree/group-by",
+    "parentId": "tree-view",
+    "name": "Group By",
+    "desc": "Group By",
+    "class": "icon-none",
+    "is-nine": true
+  },
+  {
+    "level": 1,
     "id": "cell-type",
     "path": null,
     "parentId": null,

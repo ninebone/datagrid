@@ -10,6 +10,7 @@ cell-tree {
     width: 100%;
     height: 100%;
     padding-left: calc(4px + var(--tree-level, 0) * 16px);
+    container-type: size;
 
     div,span {
         overflow: hidden;
@@ -20,10 +21,13 @@ cell-tree {
     .item {
         display: flex;
         align-items: center;
+        width: 100%;
     }
 
     .tree-text {
+        width: 100%;
         padding-left: 4px;
+        text-align: left;
     }
 
     .icon {

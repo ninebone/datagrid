@@ -5,6 +5,10 @@
     font-size: 12px;
 }
 
+.hidden {
+    display: none;
+}
+
 nine-table-body { display: flex; flex-direction: row; flex: 1; overflow: hidden; position: relative; }
 nine-table-summary { display: none; width: 250px; flex-shrink: 0; border-right: 1px solid #e5e7eb; }
 nine-table-analysis { display: none; }

@@ -146,10 +146,10 @@ export const exampleProvider = {
                 ${avatar}
                 <div style="display:flex; flex-direction:column; justify-content:center; gap: clamp(1px, 6cqh, 6px); min-width:0; flex:1;">
                     <div style="display:flex; align-items:flex-end; justify-content:space-between; gap:6px; min-width:0;">
-                        <span style="font-size: clamp(10.5px, 34cqh, 13px); font-weight:600; letter-spacing:-0.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1;">${name}</span>
+                        <span style="font-size: clamp(10.5px, 34cqh, 13px); text-align: left; font-weight:600; letter-spacing:-0.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1;">${name}</span>
                         ${status ? `<span style="font-size: clamp(8px, 22cqh, 9.5px); color:${dotColor}; font-weight:500; white-space:nowrap; flex-shrink:0;">${escapeHtml(status)}</span>` : ''}
                     </div>
-                    ${meta ? `<div style="font-size: clamp(8px, 20cqh, 10px); line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;">${meta}</div>` : ''}
+                    ${meta ? `<div style="font-size: clamp(8px, 20cqh, 10px); text-align: left; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;">${meta}</div>` : ''}
                 </div>
             </div>
         `;

@@ -111,7 +111,8 @@ class CellCheckbox extends EditableCellElement {
             if (this.#readonly && super.getExprValue(this.#readonly, data[i], i, this.cell) === true) continue;
             if (this.#visible && super.getExprValue(this.#visible, data[i], i, this.cell) === false) continue;
 
-            data[i].v[colIndex] = v ? this.trueValue : this.falseValue;
+            // tree
+            (data[i].v || data[i].record.v)[colIndex] = v ? this.trueValue : this.falseValue;
         }
 
         super.sheet.invalidate();

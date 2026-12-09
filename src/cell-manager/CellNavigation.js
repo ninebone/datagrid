@@ -21,6 +21,10 @@ export class CellNavigation {
 	set currentCell(cell) {
 		if (!cell) return;
 
+		if (!cell || this.#isHiddenCell(cell)) {
+			//trace.log(cell);
+		}
+
 		this.#currentCell = cell;
 		cell.focus({ preventScroll: true });
 
@@ -64,9 +68,20 @@ export class CellNavigation {
 	};
 
 	#moveCellV = (e, cell) => {
+
+		const isUp = e.code === "ArrowUp" || (e.code === "Enter" && e.shiftKey);
+
 		// 1. 만약 다음 이동할 셀이 이미 DOM에 존재한다면
 		if (cell) {
 			let isVisible = false;
+			if (isUp) {
+				if (this.#isCellAboveVisible(cell)) isVisible = true;
+			}
+			else {
+				if (this.#isCellBelowVisible(cell)) isVisible = true;
+			}
+
+			/**
 			switch (e.code) {
 				case "Enter":
 				case "ArrowDown":
@@ -75,7 +90,7 @@ export class CellNavigation {
 				case "ArrowUp":
 					if (this.#isCellAboveVisible(cell)) isVisible = true;
 					break;
-			}
+			} */
 
 			if (isVisible) {
 				this.currentCell = cell;
@@ -94,35 +109,131 @@ export class CellNavigation {
 		const cellRect = targetCell.getBoundingClientRect();
 		const theadHeight = bodyViewport.querySelector('thead')?.offsetHeight || 0;
 
-		let delta = 0;
 
-		switch (e.code) {
-			case "Enter":
-			case "ArrowDown":
-				delta = (cellRect.top - cellRect.height) - (viewportRect.top + theadHeight);
-				break;
-			case "ArrowUp":
+		let delta = 0;
+		let targetMatrixRow;
+
+		const curRow = parseInt(this.#currentTr.dataset.matrixRow, 10);
+		const curSpan = parseInt(this.#currentCell.rowSpan, 10) || 1;
+
+		const $currentTd = this.currentCell.closest('td');
+
+		if ($currentTd?.hasAttribute('suppress')) {
+			const rows = this.#sheet.view.getArray();
+			const curIdx = parseInt(this.#currentTr.dataset.index, 10);
+			const curSuppress = parseInt($currentTd.getAttribute('suppress'), 10);
+			const templateLen = this.#sheet.template?.length || 1;
+			const curSubRow = curRow % templateLen;
+			const fields = this.#host?.fields?.get?.();
+
+			const suppressCols = [];
+			this.#sheet.querySelectorAll(`tbody tr[data-matrix-row="${curRow}"] td[suppress], tbody tr[data-matrix-row="${curRow}"] th[suppress]`).forEach(el => {
+				const lvl = parseInt(el.getAttribute('suppress'), 10);
+				if (!Number.isNaN(lvl) && lvl <= curSuppress) {
+					const b = el.dataset.bind;
+					const expr = el.dataset.expr;
+					const fIdx = Array.isArray(fields) ? fields.indexOf(b) : -1;
+					suppressCols.push({ lvl, bind: b, expr, fIdx });
+				}
+			});
+			suppressCols.sort((a, b) => a.lvl - b.lvl);
+
+			const isSameGroup = (idxA, idxB) => {
+				const recA = rows[idxA];
+				const recB = rows[idxB];
+				if (!recA || !recB || suppressCols.length === 0) return false;
+
+				for (const s of suppressCols) {
+					let valA, valB;
+					if (s.expr && this.#host.exprEngine) {
+						valA = this.#host.exprEngine.evaluate(s.expr, recA, idxA, null);
+						valB = this.#host.exprEngine.evaluate(s.expr, recB, idxB, null);
+					} else if (Array.isArray(recA.v) && s.fIdx >= 0) {
+						valA = recA.v[s.fIdx];
+						valB = recB.v[s.fIdx];
+					} else {
+						valA = recA[s.bind] ?? recA.record?.[s.bind];
+						valB = recB[s.bind] ?? recB.record?.[s.bind];
+					}
+					if (valA != valB) return false;
+				}
+				return true;
+			};
+
+			let nextIdx = isUp ? curIdx - 1 : curIdx + 1;
+			if (rows.length && suppressCols.length > 0) {
+				if (!isUp) {
+					nextIdx = curIdx + 1;
+					while (nextIdx < rows.length && isSameGroup(curIdx, nextIdx)) nextIdx++;
+				} else {
+					nextIdx = curIdx - 1;
+					if (nextIdx >= 0) {
+						while (nextIdx > 0 && isSameGroup(nextIdx, nextIdx - 1)) nextIdx--;
+					}
+				}
+			}
+
+
+
+			if (nextIdx < 0 || nextIdx >= rows.length) return;
+
+			const rowHeight = this.#sheet.rowManager?.getRowHeight?.() || this.#sheet.template?.height || 0;
+			const tfootHeight = this.#sheet.querySelector('.ng-container-body tfoot')?.offsetHeight || 0;
+			const visibleHeight = bodyViewport.clientHeight - theadHeight - tfootHeight;
+
+			let groupEndIdx = nextIdx;
+			if (rows.length && suppressCols.length > 0) {
+				while (groupEndIdx + 1 < rows.length && isSameGroup(nextIdx, groupEndIdx + 1)) {
+					groupEndIdx++;
+				}
+			}
+
+			//trace.log(curIdx, nextIdx, groupEndIdx);
+
+			const groupHeight = (groupEndIdx - nextIdx + 1) * rowHeight;
+			const targetTopPos = nextIdx * rowHeight;
+			const targetBottomPos = (groupEndIdx + 1) * rowHeight;
+
+			if (!isUp) {
+				delta = targetTopPos - bodyViewport.scrollTop;
+			} else if (groupHeight >= visibleHeight) {
+				delta = targetTopPos - bodyViewport.scrollTop;
+			} else {
+				delta = (targetBottomPos - visibleHeight) - bodyViewport.scrollTop;
+			}
+
+			targetMatrixRow = (nextIdx * templateLen) + curSubRow;
+
+			//trace.log(curIdx, nextIdx, groupEndIdx, targetMatrixRow);
+		} else {
+			if (isUp) {
 				delta = (cellRect.bottom + cellRect.height) - (viewportRect.bottom);
-				break;
+			} else {
+				delta = (cellRect.top - cellRect.height) - (viewportRect.top + theadHeight);
+			}
+
+			targetMatrixRow = parseInt(this.currentCell.closest("tr").dataset.matrixRow, 10);
 		}
 
-		const targetMatrixRow = cell ? parseInt(cell.closest("tr")?.dataset.matrixRow, 10) : parseInt(this.#currentTr.dataset.matrixRow, 10);
+		//const targetMatrixRow = cell ? parseInt(cell.closest("tr")?.dataset.matrixRow, 10) : parseInt(this.#currentTr.dataset.matrixRow, 10);
 		const targetCol = cell ? parseInt(cell.dataset.col, 10) : parseInt(this.#currentCell.dataset.col, 10);
+
 
 		if (delta !== 0) {
 			bodyViewport.scrollTop += delta;
 		}
 
 		setTimeout(() => {
-			const foundCell = this.#findCell(targetMatrixRow, targetCol);
-			if (foundCell) {
-				this.currentCell = foundCell;
-				const targetTr = foundCell.closest("tr");
-				if (targetTr) {
-					this.#sheet.selection.setRange(targetTr.dataset.matrixRow, foundCell.dataset.col, targetTr.dataset.matrixRow, foundCell.dataset.col);
-				}
+			const $nextCell = this.#sheet.querySelector(`tbody.body tr[data-matrix-row="${targetMatrixRow}"] td[data-col="${targetCol}"]`);
+
+			if ($nextCell) {
+				//trace.log($nextCell);
+				//$nextCell.dataset.direction = isUp ? 'up' : 'down';
+
+				this.currentCell = $nextCell;
+				this.#sheet.selection.setRange(targetMatrixRow, $nextCell.dataset.col, targetMatrixRow, $nextCell.dataset.col);
 			}
-		});
+		}, $currentTd?.hasAttribute('suppress') ? 50 : 0);
 	}
 
 	moveCell = (e) => {
@@ -140,6 +251,7 @@ export class CellNavigation {
 		}
 
 		if (!this.#currentCell || !this.#currentTr) {
+			trace.log(this.#currentCell, this.#currentTr)
 			return;
 		}
 
@@ -210,59 +322,77 @@ export class CellNavigation {
 		return nextCell;
 	}
 
+	#isHiddenCell = (cell) => {
+		return !cell || cell.style.display === 'none' || cell.classList.contains('hidden');
+	}
 
+	#findCell = (matrixRow, col, direction = null, maxSteps = 100) => {
+		const step = direction === 'up' ? -1 : 1;
+		const limit = direction ? maxSteps : 1;
 
-	#findCell = (matrixRow, col) => {
+		for (let i = 0; i < limit; i++) {
+			const row = matrixRow + (i * step);
+			if (row < 0) return null;
 
-		const $tr = this.#sheet.querySelector(`tbody tr[data-matrix-row="${matrixRow}"]`);
+			const $tr = this.#sheet.querySelector(`tbody tr[data-matrix-row="${row}"]`);
+			if (!$tr) return null;
 
-		if (!$tr) return;
+			const dataIndex = parseInt($tr.dataset.index, 10);
 
-
-
-		const dataIndex = parseInt($tr.dataset.index, 10);
-
-		let targetCell = this.#sheet.querySelector(`tbody tr[data-matrix-row="${matrixRow}"] td[data-col="${col}"]`);
-		if (!targetCell) {
-			this.#sheet.querySelectorAll(`tbody tr[data-matrix-row="${matrixRow}"] td`).forEach($cell => {
-				const cellCol = parseInt($cell.dataset.col, 10);
-				const colSpan = parseInt($cell.colSpan, 10) || 1;
-
-				if (col >= cellCol && col < cellCol + colSpan) {
-					targetCell = $cell;
-				}
-			});
-
+			let targetCell = this.#sheet.querySelector(`tbody tr[data-matrix-row="${row}"] td[data-col="${col}"]`);
 			if (!targetCell) {
-				targetCell = this.#sheet.querySelector(`tbody tr[data-index="${dataIndex}"] td[data-col="${col}"]`);
+				this.#sheet.querySelectorAll(`tbody tr[data-matrix-row="${row}"] td`).forEach($cell => {
+					const cellCol = parseInt($cell.dataset.col, 10);
+					const colSpan = parseInt($cell.colSpan, 10) || 1;
+
+					if (col >= cellCol && col < cellCol + colSpan) {
+						targetCell = $cell;
+					}
+				});
 
 				if (!targetCell) {
-					this.#sheet.querySelectorAll(`tbody tr[data-index="${dataIndex}"] td`).forEach($cell => {
-						const cellCol = parseInt($cell.dataset.col, 10);
-						const colSpan = parseInt($cell.colSpan, 10) || 1;
+					targetCell = this.#sheet.querySelector(`tbody tr[data-index="${dataIndex}"] td[data-col="${col}"]`);
 
-						if (col >= cellCol && col < cellCol + colSpan) {
-							targetCell = $cell;
-						}
-					});
+					if (!targetCell) {
+						this.#sheet.querySelectorAll(`tbody tr[data-index="${dataIndex}"] td`).forEach($cell => {
+							const cellCol = parseInt($cell.dataset.col, 10);
+							const colSpan = parseInt($cell.colSpan, 10) || 1;
+
+							if (col >= cellCol && col < cellCol + colSpan) {
+								targetCell = $cell;
+							}
+						});
+					}
 				}
+			}
+
+			// 방향 지정 없이 단건 조회하는 경우
+			if (!direction) {
+				return targetCell;
+			}
+
+			if (targetCell && this.#isHiddenCell(targetCell)) {
+				continue;
+			}
+
+			if (targetCell) {
+				//trace.log(this.#isHiddenCell(targetCell), targetCell.classList.contains('hidden'));
+				return targetCell;
 			}
 		}
 
-		return targetCell;
+		trace.log(matrixRow, col, direction);
+
+
+		return null;
 	}
+
 
 	#getUpCell = () => {
 		const col = parseInt(this.#currentCell.dataset.col, 10);
 		const matrixRow = parseInt(this.#currentTr.dataset.matrixRow, 10);
 
-		let $nextCell = null
-		for (let i = 0; i < 100; i++) {
-			$nextCell = this.#findCell(matrixRow - 1 - i, col);
-			if ($nextCell) break;
-		}
-
-		return $nextCell;
+		return this.#findCell(matrixRow - 1, col, "up");
 	}
 
 	#getDownCell = () => {
@@ -270,13 +400,7 @@ export class CellNavigation {
 		const matrixRow = parseInt(this.#currentTr.dataset.matrixRow, 10);
 		const rowSpan = parseInt(this.#currentCell.rowSpan, 10) || 1;
 
-		let $nextCell = null
-		for (let i = 0; i < 100; i++) {
-			$nextCell = this.#findCell(matrixRow + rowSpan + i, col);
-			if ($nextCell) break;
-		}
-
-		return $nextCell;// this.#findCell(matrixRow + rowSpan, col);
+		return this.#findCell(matrixRow + rowSpan, col, "down");
 	}
 
 	// 1. 위쪽 잘림 체크 (기준: bodyViewport)
@@ -354,14 +478,19 @@ export class CellNavigation {
 		this.#sheet.addEventListener('keydown', (e) => {
 
 			const cell = e.target.closest('td,th');
-			if (!cell || !this.#sheet.contains(cell)) return;
+
+			//trace.log(cell);
+
+			if (!cell || !this.#sheet.contains(cell)) {
+				trace.log(cell);
+				return;
+			}
 
 			if (this.#host.tagName === 'NINE-TABLE-SIMPLE') {
 				if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
 					this.moveCell(e);
 				}
 			} else {
-
 				if (["Enter", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
 					this.moveCell(e);
 				} else if (["Space"].includes(e.code)) {

@@ -121,7 +121,6 @@ export class CellTree extends CellElement {
 			const currentIndex = parseInt(this.tr.dataset.index, 10);
 			if (isNaN(currentIndex)) return;
 
-			// 💡 트리 매니저와 기존 그룹핑 토글을 상황에 맞게 매핑
 			const treeManager = this.sheet?.treeManager;
 			const isTreeMode = !!(treeManager && this.tr.dataset.nodeId);
 
@@ -129,10 +128,11 @@ export class CellTree extends CellElement {
 				? treeManager.isCollapsed(id)
 				: (this.sheet?.grouping ? this.sheet.grouping.isCollapsed(id) : false);
 
-			const visibleTrs = Array.from(this.sheet.querySelectorAll('.ng-container-body tbody.body tr'))
+			// 1. 3분할(좌/중/우) 모든 영역의 tbody.body tr을 대상으로 수집
+			const allVisibleTrs = Array.from(this.sheet.querySelectorAll('tbody.body tr'))
 				.filter($tr => $tr.style.display !== 'none');
 
-			const targetTrs = visibleTrs.filter($tr => {
+			const targetTrs = allVisibleTrs.filter($tr => {
 				const trIndex = parseInt($tr.dataset.index, 10);
 				return !isNaN(trIndex) && trIndex > currentIndex;
 			});
@@ -151,11 +151,23 @@ export class CellTree extends CellElement {
 			}
 
 			if (!isCollapsed) {
+				// 2. 높이 합산은 중복 방지를 위해 기준 컨테이너(.ng-container-body)의 tr만으로 계산
+				const baseTargetTrs = Array.from(this.sheet.querySelectorAll('.ng-container-body tbody.body tr'))
+					.filter($tr => {
+						if ($tr.style.display === 'none') return false;
+						const trIndex = parseInt($tr.dataset.index, 10);
+						return !isNaN(trIndex) && trIndex > currentIndex;
+					});
+
 				let totalHeight = 0;
+				baseTargetTrs.forEach($tr => {
+					totalHeight += $tr.getBoundingClientRect().height;
+				});
+
+				// 3. 애니메이션은 3분할 전체 targetTrs에 동시 적용
 				targetTrs.forEach($tr => {
 					$tr.classList.remove('tree-expand', 'tree-collapse');
 					void $tr.offsetWidth;
-					totalHeight += $tr.getBoundingClientRect().height;
 				});
 
 				targetTrs.forEach($tr => {

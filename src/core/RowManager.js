@@ -181,13 +181,9 @@ export class RowManager {
             });
         });
 
-        this.#sheet.selection.refresh();
+        //this.#sheet.selection.refresh();
 
         this.#cellScheduler.scheduleIdleSync();
-
-        //requestAnimationFrame(() => {
-            //this.#host.loading = false;
-        //});
     };
 
     #getPreviousSiblingGroupId = (groupId) => {
@@ -692,7 +688,7 @@ trace.log(firstItem.groupId, siblingGroupId);
                 }
 
                 $tr.style.display = '';
-                const rowid = item.record.m._[NINE_TABLE.META.INDEX.ROWID] || '';
+                const rowid = item.record.m._[NINE_TABLE.META.INDEX.ROWID];
 
                 this.#cellScheduler.bindTreeRow($tr, item, rowid, dataIndex, currentGen, true);
             });
@@ -703,6 +699,85 @@ trace.log(firstItem.groupId, siblingGroupId);
         this.#cellScheduler.scheduleIdleSync();
     };
 
+
+    scrollToIndex = (index) => {
+        const bodyViewport = this.#sheet.querySelector('.ng-sheet-body');
+        const viewRecords = this.#sheet.view.getArray() || [];
+        const totalCount = viewRecords.length;
+        if (!bodyViewport || totalCount === 0) return;
+
+        const clampedIndex = Math.max(0, Math.min(index, totalCount - 1));
+        const maxScrollTop = Math.max(0, bodyViewport.scrollHeight - bodyViewport.clientHeight);
+        let targetScrollTop = 0;
+
+        // 1. 그룹 모드(가변 높이): 목표 index 이전까지의 실제 누적 높이 기준
+        if (this.#sheet.isGroupBy) {
+            let rawOffset = 0;
+            let rawTotal = 0;
+
+            for (let i = 0; i < totalCount; i++) {
+                const item = viewRecords[i];
+                const h = item.type === 'group'
+                    ? (this.#sheet.template.heights?.[item.record[GROUP_IDX.DEPTH]] || this.#sheet.template.height)
+                    : Math.max(this.#sheet.template.height - (this.#sheet.template.group?.height || 0), this.#sheet.template.height);
+
+                if (i < clampedIndex) rawOffset += h;
+                rawTotal += h;
+            }
+
+            const viewHeight = bodyViewport.offsetHeight || 0;
+            const fixedHeight = this.#sheet.viewport?.fixedHeight || 0;
+            const rawTotalHeight = Math.max(rawTotal - (viewHeight - fixedHeight), 0);
+
+            const { virtualHeight } = VirtualScrollCalculator.calcVariableMetrics({
+                itemHeights: viewRecords.map((item) => item.type === 'group'
+                    ? (this.#sheet.template.heights?.[item.record[GROUP_IDX.DEPTH]] || this.#sheet.template.height)
+                    : Math.max(this.#sheet.template.height - (this.#sheet.template.group?.height || 0), this.#sheet.template.height)),
+                viewHeight,
+                fixedHeight,
+                scrollTop: 0,
+            });
+
+            targetScrollTop = rawTotalHeight > 0
+                ? (rawOffset / rawTotalHeight) * virtualHeight
+                : 0;
+        } else {
+            // 2. 일반 / 트리 모드(고정 템플릿 높이): calcFixedMetrics와 동일한 비율 적용
+            const rowHeight = this.#sheet.template.height;
+            if (!rowHeight || rowHeight <= 0) return;
+
+            const fixedHeight = (this.#sheet.elements.body.thead?.offsetHeight || 0) +
+                (this.#sheet.elements.body.tfoot?.offsetHeight || 0) +
+                (this.#sheet.elements.body.tbody.head?.offsetHeight || 0);
+
+            const viewHeight = bodyViewport.offsetHeight || 0;
+            const rawTotalHeight = Math.max(totalCount * rowHeight - (viewHeight - fixedHeight - rowHeight) - rowHeight, 0);
+
+            const { virtualHeight } = VirtualScrollCalculator.calcFixedMetrics({
+                totalCount,
+                rowHeight,
+                rawTotalHeight,
+                scrollTop: 0,
+            });
+
+            const rawOffset = clampedIndex * rowHeight;
+            targetScrollTop = rawTotalHeight > 0
+                ? (rawOffset / rawTotalHeight) * virtualHeight
+                : 0;
+        }
+
+        targetScrollTop = Math.max(0, Math.min(targetScrollTop, maxScrollTop));
+
+        // scroll 이벤트 리스너의 중복/가드 충돌을 피하며 즉시 반영
+        this.#isProgrammaticScroll = true;
+        bodyViewport.scrollTop = targetScrollTop;
+        this.#enqueueScroll(targetScrollTop, true);
+        this.#sheet.querySelector('nine-table-vscrollbar')?.refresh();
+
+        requestAnimationFrame(() => {
+            this.#isProgrammaticScroll = false;
+        });
+    };
 
     initialize = () => {
 

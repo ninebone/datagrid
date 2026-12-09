@@ -142,11 +142,17 @@ export class CellElement extends BasicCellElement {
 	}
 
 	set value(v) {
+
 		if (!this.#cell || !this.#host?.data) return;
 
 		const row = parseInt(this.#tr.dataset.row, 10);
 		const bindKey = this.#cell.dataset.bind;
+
+		//trace.log(v, this.#tr.dataset);
+
 		if (isNaN(row) || !bindKey) return;
+
+
 
 		this.#host.data.setValue(row, bindKey, v, this.#updateRowState);
 	}
@@ -191,11 +197,6 @@ export class CellElement extends BasicCellElement {
 			}
 		}
 
-		if (bindKey === "id1") {
-			trace.log("111");
-			return  "a";
-		}
-
 		if (bindKey) {
 			if (this.#tr.getAttribute("group-by")) {
 				const idx = this.#host.fields.get().indexOf(bindKey);
@@ -220,7 +221,10 @@ export class CellElement extends BasicCellElement {
 
 		if (!this.#cell || !this.#tr) return;
 
-		if (this.#cell.style.display === "none") {
+		//if (this.#cell.style.display === "none") {
+		//	return;
+		//}
+		if (this.#cell.style.display === "none" && !this.#cell.hasAttribute("suppress")) {
 			return;
 		}
 
@@ -268,10 +272,181 @@ export class CellElement extends BasicCellElement {
 			}
 		});
 
+		this.#resetSuppress();
+
 		this.onRefresh(val);
 
 		return val;
 	}
+
+
+	#getRecordFieldValue(record, field) {
+		if (!record || !field) return undefined;
+		if (Array.isArray(record.v)) {
+			const fields = this.#host.fields.get();
+			const idx = Array.isArray(fields) ? fields.indexOf(field) : -1;
+			return idx >= 0 ? record.v[idx] : record[field];
+		}
+		return record[field];
+	}
+
+	#isSameSuppressAsPrev(targetTr, targetRow, suppress, arrSuppress, matrixRow) {
+		const rowIndex = Number.isInteger(targetRow) ? targetRow : parseInt(targetRow, 10);
+		const prevRow = rowIndex - 1;
+		const currData = targetTr?.data;
+		const prevData = prevRow >= 0 ? this.#sheet?.view?.getArray?.(prevRow) : null;
+
+		if (Number.isNaN(rowIndex) || prevRow < 0 || !currData || !prevData) {
+			return false;
+		}
+
+		if (!Array.isArray(arrSuppress) || arrSuppress.length === 0) {
+			return false;
+		}
+
+		for (const v of arrSuppress) {
+			const level = typeof v === "number" ? v : parseInt(v, 10);
+			if (Number.isNaN(level)) continue;
+			if (level > suppress) break;
+
+			const suppressCell =
+				targetTr.querySelector(`[suppress="${level}"]`) ||
+				(matrixRow !== undefined && matrixRow !== null
+					? this.#sheet?.querySelector?.(`tbody tr[data-matrix-row="${matrixRow}"] [suppress="${level}"]`)
+					: null);
+
+			if (!suppressCell) continue;
+
+			const expr = suppressCell.dataset?.expr;
+			const bind = suppressCell.dataset?.bind;
+			if (!expr && !bind) continue;
+
+			const currValue = expr
+				? this.getExprValue(expr, currData, rowIndex)
+				: this.#getRecordFieldValue(currData, bind);
+			const prevValue = expr
+				? this.getExprValue(expr, prevData, prevRow)
+				: this.#getRecordFieldValue(prevData, bind);
+
+			const normCurr = currValue ?? "";
+			const normPrev = prevValue ?? "";
+
+			if (normCurr !== normPrev) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	#resetSuppress = () => {
+		const cell = this.#cell;
+		const tr = this.#tr;
+		const host = this.#host;
+		const sheet = this.#sheet;
+
+		if (!cell || !tr || !host || !sheet) return;
+
+		const suppressAttr = cell.getAttribute('suppress');
+		const suppress = suppressAttr ? parseInt(suppressAttr, 10) : NaN;
+		if (Number.isNaN(suppress)) return;
+
+		const tbody = tr.closest('tbody');
+		if (!tbody) return;
+
+		// 가상 스크롤 행 재사용 시 이전 rowspan / 숨김 상태 초기화
+		cell.rowSpan = 1;
+		cell.style.display = '';
+		cell.classList.remove('suppress', 'hidden', 'last-suppress', 'last-none-suppress');
+
+		const arrSuppress = [];
+		for (const el of tr.querySelectorAll('th, td')) {
+			const otherAttr = el.getAttribute('suppress');
+			if (otherAttr && el.dataset.row !== undefined) {
+				const otherSuppress = parseInt(otherAttr, 10);
+				if (!Number.isNaN(otherSuppress) && otherSuppress <= suppress) {
+					arrSuppress.push(otherSuppress);
+				}
+			}
+		}
+		arrSuppress.sort((a, b) => a - b);
+
+		const currRow = parseInt(cell.dataset.index, 10);
+		const matrixRow = tr.dataset.matrixRow;
+		const colKey = cell.dataset.col;
+
+		// true = 병합 시작 셀(표시), false = 위 셀에 병합되는 셀(숨김)
+		const isFirstInRenderedTbody = parseInt(tr.sectionRowIndex / sheet.template.length, 10) === 0;
+		const bSuppress = isFirstInRenderedTbody || !this.#isSameSuppressAsPrev(tr, currRow, suppress, arrSuppress, matrixRow);
+		let d = this.cell.dataset.direction;
+
+
+		if (!bSuppress) {
+
+			if (sheet.navigation.currentCell === cell) {
+				let targetCell = null;
+
+				let prevTr = tr.previousElementSibling;
+
+				//trace.log(d);
+
+				while (prevTr) {
+					const candidate = prevTr.querySelector(`[data-col="${colKey}"]`);
+					if (candidate && candidate.style.display !== 'none' && !candidate.classList.contains('hidden')) {
+						targetCell = candidate;
+						break;
+					}
+
+					prevTr = prevTr.previousElementSibling;
+				}
+
+				//trace.log(d);
+
+				if (targetCell) {
+					sheet.navigation.currentCell = targetCell;
+					const targetMatrixRow = targetCell.closest('tr')?.dataset.matrixRow;
+					if (targetMatrixRow !== undefined) {
+						sheet.selection.setRange(targetMatrixRow, colKey, targetMatrixRow, colKey);
+					}
+				}
+			}
+
+
+			cell.classList.add('suppress');
+			cell.classList.add('hidden');
+			//cell.style.display = 'none';
+
+			sheet.selection.refresh();
+
+			return;
+		}
+
+		let spanCount = 1;
+		let nextTr = tr.nextElementSibling;
+		let nextRow = currRow + 1;
+
+		//trace.log(this.cell);
+
+		while (nextTr && nextTr.style.display !== 'none' && !nextTr.hasAttribute('group-by')) {
+			const nextCell = nextTr.querySelector(`[data-col="${colKey}"]`);
+			if (!nextCell) break;
+
+			if (!this.#isSameSuppressAsPrev(nextTr, nextRow, suppress, arrSuppress, nextTr.dataset.matrixRow)) {
+				break;
+			}
+
+			spanCount++;
+			nextTr = nextTr.nextElementSibling;
+			nextRow++;
+		}
+
+		if (spanCount > 1) {
+			cell.rowSpan = spanCount;
+		}
+
+		sheet.selection.refresh();
+	};
+
 
 	getExprValue(expr, data, row) {
 		if (!this.#host || !this.#host.exprEngine || expr === undefined || expr === null || expr === "") return expr;
