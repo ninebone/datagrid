@@ -1,4 +1,4 @@
-import{n as e,r as t}from"./nine-table-rO8cT-E3.js";var n=(e=``)=>String(e).replaceAll(`&`,`&amp;`).replaceAll(`<`,`&lt;`).replaceAll(`>`,`&gt;`).replaceAll(`"`,`&quot;`).replaceAll(`'`,`&#39;`),r=new Map(e.generateCommonCode(`DEPART`).map(e=>[e.code,e.codename])),i=new Map(e.generateCommonCode(`STATUS`).map(e=>[e.code,e.codename])),a={renderBadge:e=>e>50?`<span style="width: ${e}%; padding-left: 4px; display: block; background: #d1e7dd; color: #0f5132;">High</span>`:`<span style="width: ${e}%; padding-left: 4px; display: block; background: #f8d7da; color: #842029;">Low</span>`,renderBar:(e,t,n=31,r=!1)=>{let i=Number(e)||0,a=Math.max(0,Math.min(100,Math.round(i/n*100))),o=`<span style="color: ${t}; font-weight: 700; font-size: 9px; min-width: 16px; text-align: ${r?`right`:`left`};">${i}</span>`,s=`
+import{n as e,r as t}from"./nine-table-CMOgnIiM.js";var n=(e=``)=>String(e).replaceAll(`&`,`&amp;`).replaceAll(`<`,`&lt;`).replaceAll(`>`,`&gt;`).replaceAll(`"`,`&quot;`).replaceAll(`'`,`&#39;`),r=new Map(e.generateCommonCode(`DEPART`).map(e=>[e.code,e.codename])),i=new Map(e.generateCommonCode(`STATUS`).map(e=>[e.code,e.codename])),a={renderBadge:e=>e>50?`<span style="width: ${e}%; padding-left: 4px; display: block; background: #d1e7dd; color: #0f5132;">High</span>`:`<span style="width: ${e}%; padding-left: 4px; display: block; background: #f8d7da; color: #842029;">Low</span>`,renderBar:(e,t,n=31,r=!1)=>{let i=Number(e)||0,a=Math.max(0,Math.min(100,Math.round(i/n*100))),o=`<span style="color: ${t}; font-weight: 700; font-size: 9px; min-width: 16px; text-align: ${r?`right`:`left`};">${i}</span>`,s=`
             <div style="flex: 1; display: flex; background: rgba(148, 163, 184, 0.25); height: 6px; border-radius: 3px; overflow: hidden;">
                 <div style="width: ${a}%; height: 100%; background: ${t}; ${r?`margin-left: auto;`:``}"></div>
             </div>
@@ -30,10 +30,10 @@ import{n as e,r as t}from"./nine-table-rO8cT-E3.js";var n=(e=``)=>String(e).repl
                 ${l}
                 <div style="display:flex; flex-direction:column; justify-content:center; gap: clamp(1px, 6cqh, 6px); min-width:0; flex:1;">
                     <div style="display:flex; align-items:flex-end; justify-content:space-between; gap:6px; min-width:0;">
-                        <span style="font-size: clamp(10.5px, 34cqh, 13px); font-weight:600; letter-spacing:-0.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1;">${t}</span>
+                        <span style="font-size: clamp(10.5px, 34cqh, 13px); text-align: left; font-weight:600; letter-spacing:-0.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1;">${t}</span>
                         ${o?`<span style="font-size: clamp(8px, 22cqh, 9.5px); color:${c}; font-weight:500; white-space:nowrap; flex-shrink:0;">${n(o)}</span>`:``}
                     </div>
-                    ${u?`<div style="font-size: clamp(8px, 20cqh, 10px); line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;">${u}</div>`:``}
+                    ${u?`<div style="font-size: clamp(8px, 20cqh, 10px); text-align: left; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;">${u}</div>`:``}
                 </div>
             </div>
         `},getMessageText:async(e,n)=>(await t(e))[n]||n};export{a as t};

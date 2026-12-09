@@ -1,4 +1,4 @@
-import{a as e,n as t,r as n}from"./index-pZpbEhtk.js";import{n as r}from"./nine-table-rO8cT-E3.js";var i=e(n(),1),a=t(),o=()=>{let e=(0,i.useRef)(null),t=async(t={})=>{let n=await r.loadJsonData(`/data/json/example-data.json`,{limit:3e3});e.current.data.set(n)},n=()=>{localStorage.setItem(`lang`,`en`),e.current.refresh()},o=()=>{localStorage.setItem(`lang`,`ko`),e.current.refresh()},c=async()=>{e.current.exportExcel()},l=async()=>{e.current.exportCsv()},u=async()=>{e.current.exportPdf()};return(0,i.useEffect)(()=>{e.current?.provider.add({style:`
+import{a as e,n as t,r as n}from"./index-CGNjqgY0.js";import{n as r}from"./nine-table-CMOgnIiM.js";var i=e(n(),1),a=t(),o=()=>{let e=(0,i.useRef)(null),t=async(t={})=>{let n=await r.generateRandomData(3e3);e.current.data.set(n)},n=()=>{localStorage.setItem(`lang`,`en`),e.current.refresh()},o=()=>{localStorage.setItem(`lang`,`ko`),e.current.refresh()},c=async()=>{e.current.exportExcel()},l=async()=>{e.current.exportCsv()},u=async()=>{e.current.exportPdf()};return(0,i.useEffect)(()=>{e.current?.provider.add({style:`
 				tr.first {
 					height: 36px;
 				}
