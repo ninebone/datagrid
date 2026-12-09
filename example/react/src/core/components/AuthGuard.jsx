@@ -4,7 +4,7 @@ import MyCustom404 from "@/core/frame/Error404.jsx";
 import LeftMenu from "@/core/menu/LeftMenu.jsx";
 import TopMenu from "@/core/menu/TopMenu.jsx";
 import '@ninebone/ux';
-import { NineHook } from '@ninebone/mu';
+import { NineHook } from './NineHook.js';
 import menuData from "/public/data/routes.json";
 
 const rawViews = import.meta.glob("../../views/**/*.jsx");
