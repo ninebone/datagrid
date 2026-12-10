@@ -98,10 +98,12 @@ const Combo = () => {
 					<tr>
 						<td data-bind="NAME" data-expr="provider.renderProfileCard(data)" html="true"></td>
 
-						<td data-bind="COLOR3" text-align="center"
-							style={{filter: 'brightness(0.98)'}}></td>
-						<td cell-type="combo" data-bind="COLOR3" multi="true" items="codename,code"
-							data-source="provider.getCommonCode('COLOR3')" key-name="code" value-name="codename"></td>
+						<td data-bind="COLOR3" text-align="center" style={{filter: 'brightness(0.98)'}}></td>
+
+						<td data-bind="COLOR3" cell-type="combo"
+						data-source="provider.getCommonCode('COLOR3')"
+						key-name="code" value-name="codename"
+						multi="true" items="codename,code"></td>
 
 						<td data-bind="DEPART" text-align="center"
 							style={{filter: 'brightness(0.98)'}}></td>
@@ -184,7 +186,8 @@ const Combo = () => {
 
 						<td data-bind="COLOR3" text-align="center"
 							style={{filter: 'brightness(0.98)'}}></td>
-						<td cell-type="combo" data-bind="COLOR3" text-align="center" multi="true" items="codename,code"
+
+						<td data-bind="COLOR3" text-align="center" multi="true" items="codename,code"
 							data-source="provider.getCommonCode('COLOR3')" key-name="code" value-name="codename"></td>
 
 						<td data-bind="DEPART" text-align="center"

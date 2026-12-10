@@ -1,6 +1,7 @@
 // ui/col/ColResizer.js
 import { trace } from "@nopeer";
 import { COLLAPSED_WIDTH } from "@/layout/core/TableCompiler.js";
+import { addDebounceEventListener, measureTextSize } from "@/core/utils.js"; // 유틸 경로에 맞게 수정
 
 const RESIZE_OFFSET = 2; // 🎯 리사이즈 감지 영역 오프셋을 상단으로 추출
 
@@ -9,6 +10,7 @@ export class ColResizer {
     #host;
     #panel;
     #tooltip;
+    #cleanupDebounce = null;
 
     #targetColIndex = null;
     #nextColIndex = null;
@@ -29,18 +31,32 @@ export class ColResizer {
         this.#bindEvents();
     }
 
+    /**
     #bindEvents() {
         this.#sheet.addEventListener('pointermove', this.#onPointerMove);
         //this.#sheet.addEventListener('pointerdown', this.#onPointerDown);
         //this.#sheet.addEventListener('dblclick', this.#onDblClick);
 
         this.#sheet.addDebounseEventListener('dblclick', this.#onDblClick, 'pointerdown', this.#onPointerDown);
+    } */
+
+    #bindEvents() {
+        this.#sheet.addEventListener('pointermove', this.#onPointerMove);
+        this.#cleanupDebounce = addDebounceEventListener(
+            this.#sheet,
+            'dblclick',
+            this.#onDblClick,
+            'pointerdown',
+            this.#onPointerDown
+        );
     }
 
     destroy() {
         this.#sheet.removeEventListener('pointermove', this.#onPointerMove);
-        this.#sheet.removeEventListener('pointerdown', this.#onPointerDown);
-        this.#sheet.removeEventListener('dblclick', this.#onDblClick);
+        //this.#sheet.removeEventListener('pointerdown', this.#onPointerDown);
+        //this.#sheet.removeEventListener('dblclick', this.#onDblClick);
+        this.#cleanupDebounce?.();
+        this.#cleanupDebounce = null;
     }
 
     refreshLayout(containerType = 'body') {
@@ -128,7 +144,7 @@ export class ColResizer {
         const container = this.#sheet.querySelector('.ng-sheet-body .ng-container-body');
         if (!container) return;
 
-        const $colGroup = container.querySelector('.ng-container-body table colgroup');
+        const $colGroup = container.querySelector('table colgroup');
         if (!$colGroup) return;
 
         const containerWidth = container.clientWidth;
@@ -406,6 +422,34 @@ export class ColResizer {
         this.#targetCell = null;
     };
 
+    #getLeftAdjacentCell = (cell) => {
+        const startCol = parseInt(cell?.dataset.col, 10);
+        if (isNaN(startCol) || startCol <= 0) return null;
+
+        const targetEndCol = startCol - 1;
+        const thead = cell.closest('thead');
+        if (!thead) return null;
+
+        const currentTr = cell.closest('tr');
+        const rows = Array.from(thead.querySelectorAll('tr'));
+        const currentRowIdx = rows.indexOf(currentTr);
+
+        for (let r = currentRowIdx; r >= 0; r--) {
+            const candidates = rows[r].querySelectorAll('th[data-col], td[data-col]');
+            for (const candidate of candidates) {
+                const cStart = parseInt(candidate.dataset.col, 10);
+                const cSpan = parseInt(candidate.getAttribute('colspan') || candidate.colSpan || 1, 10);
+                const cRowSpan = parseInt(candidate.getAttribute('rowspan') || candidate.rowSpan || 1, 10);
+
+                if (r + cRowSpan - 1 >= currentRowIdx && (cStart + cSpan - 1) === targetEndCol) {
+                    return candidate;
+                }
+            }
+        }
+
+        return null;
+    }
+
     #onDblClick = (e) => {
 
         const targetEl = e.target;
@@ -415,13 +459,20 @@ export class ColResizer {
         const rect = cell.getBoundingClientRect();
         const offsetX = e.clientX - rect.left;
 
+        //trace.log(cell, offsetX, RESIZE_OFFSET);
+
         if (offsetX <= RESIZE_OFFSET) {
-            cell = cell.previousElementSibling;
+            //cell = cell.previousElementSibling;
+            cell = this.#getLeftAdjacentCell(cell);
+            if (!cell) return;
         }
 
         const baseColIndex = parseInt(cell.dataset.col, 10);
+        //const baseColIndex = parseInt(cell.dataset.col, 10) + (cell.colSpan || 1) - 1;
         const tbodyCell = this.#sheet.querySelector(`tbody.body [data-col="${baseColIndex}"]`);
         if (!tbodyCell || !tbodyCell.dataset.bind || tbodyCell.classList.contains("CELL-RADIO")) return;
+
+        trace.log(tbodyCell);
 
         let extraPadding = 0;
         Array.from(tbodyCell.firstElementChild.children).forEach(($el) => {
@@ -485,14 +536,14 @@ export class ColResizer {
         const font = computedStyle.font || '12px sans-serif';
 
         const headerText = cell.innerText || "";
-        const headerSize = nine.measureTextSize(headerText, font);
+        const headerSize = measureTextSize(headerText, font);
         let maxTextWidth = (headerSize.width || 0) + 16;
 
         this.#host.execute(() => {
 
             this.#sheet.view.getArray().forEach((record, idx) => {
-                const val = String(tbodyCell.dataset.expr ? this.#host.exprEngine.evaluate(tbodyCell.dataset.expr, record, idx) : record.v[fieldIdx] ?? "").trim();
-                const size = nine.measureTextSize(val, font);
+                const val = String(tbodyCell.dataset.expr ? this.#host.exprEngine.evaluate(tbodyCell.dataset.expr, record, idx) : (record.v || record.record.v)[fieldIdx] ?? "").trim();
+                const size = measureTextSize(val, font);
                 if (size.width && size.width > maxTextWidth) {
                     maxTextWidth = size.width;
                 }
