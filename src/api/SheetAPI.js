@@ -1,5 +1,6 @@
 import { trace } from "@nopeer";
 import { NINE_TABLE } from "@/core/constants.js";
+import { measureTextSize } from "@/core/utils.js"; // 유틸 경로에 맞게 수정
 
 export class SheetAPI {
     #sheet;
@@ -142,7 +143,7 @@ export class SheetAPI {
 
             this.#sheet.view.getArray().forEach((record, idx) => {
                 const val = String(tbodyCell.dataset.expr ? this.#host.exprEngine.evaluate(tbodyCell.dataset.expr, record, idx) : record.v[fieldIdx] ?? "").trim();
-                const size = nine.measureTextSize(val, font);
+                const size = measureTextSize(val, font);
                 if (size.width && size.width > maxTextWidth) {
                     maxTextWidth = size.width;
                 }

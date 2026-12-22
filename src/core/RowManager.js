@@ -181,7 +181,7 @@ export class RowManager {
             });
         });
 
-        //this.#sheet.selection.refresh();
+        this.#sheet.selection.refresh();
 
         this.#cellScheduler.scheduleIdleSync();
     };

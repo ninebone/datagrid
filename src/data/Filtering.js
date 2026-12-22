@@ -220,11 +220,14 @@ export class NineTableFilterPanel extends HTMLElement {
 
 		let ds = [];
 
+		const colInfo = targetCols[0] || {};
+		const bindKey = colInfo.bind;
+		const exprKey = colInfo.expr;
+		const filterKey = bindKey || exprKey;
+		const activeSelectedSet = new Set(activeFilters[filterKey] || []);
+
 		if (!isGrouped) {
-			const colInfo = targetCols[0] || {};
-			const bindKey = colInfo.bind;
-			const exprKey = colInfo.expr;
-			const filterKey = bindKey || exprKey;
+
 			const fieldIdx = bindKey ? fields.indexOf(bindKey) : -1;
 			const activeSelectedVals = activeFilters[filterKey] || [];
 
@@ -278,13 +281,17 @@ export class NineTableFilterPanel extends HTMLElement {
 				if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
 				return String(valA).localeCompare(String(valB));
 			});
-			activeSelectedVals.sort((a, b) => { return a > b ? 1 : -1; });
+
+			//activeSelectedVals.sort((a, b) => { return a > b ? 1 : -1; });
+
+
 
 			ds = uniqueList.map(o => ({
 				DATA: o.v,
 				DATA2: (o.v2 === "" || o.v2 === null || o.v2 === undefined) ? '<span class="empty-value">(empty)</span>' : o.v2,
 				colnm: filterKey,
-				CHK: activeSelectedVals.length === 0 || activeSelectedVals.nineBinarySearch(o.v || o.v2) >= 0 ? "Y" : "N"
+				//CHK: activeSelectedVals.length === 0 || activeSelectedVals.nineBinarySearch(o.v || o.v2) >= 0 ? "Y" : "N",
+				CHK: activeSelectedSet.size === 0 || activeSelectedSet.has(o.v ?? o.v2) ? "Y" : "N"
 			}));
 
 		} else {
@@ -327,7 +334,8 @@ export class NineTableFilterPanel extends HTMLElement {
 						DATA2: valObj.display,
 						DATA: valObj.raw,
 						colnm: filterKey,
-						CHK: activeSelectedVals.length === 0 || activeSelectedVals.nineBinarySearch(valObj.raw) >= 0 ? "Y" : "N"
+						//CHK: activeSelectedVals.length === 0 || activeSelectedVals.nineBinarySearch(valObj.raw) >= 0 ? "Y" : "N"
+						CHK: activeSelectedSet.size === 0 || activeSelectedSet.has(valObj.raw) ? "Y" : "N"
 					});
 				});
 			});

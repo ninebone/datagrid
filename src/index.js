@@ -1,8 +1,5 @@
 // index.js
 
-
-import "./core/protype.js";
-
 import "./core/nine-table.js";
 //import "./core/nine-table-simple.js";
 import "./cell/cell-input-text.js";
