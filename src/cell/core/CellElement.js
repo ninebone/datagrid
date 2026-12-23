@@ -378,7 +378,7 @@ export class CellElement extends BasicCellElement {
 		// true = 병합 시작 셀(표시), false = 위 셀에 병합되는 셀(숨김)
 		const isFirstInRenderedTbody = parseInt(tr.sectionRowIndex / sheet.template.length, 10) === 0;
 		const bSuppress = isFirstInRenderedTbody || !this.#isSameSuppressAsPrev(tr, currRow, suppress, arrSuppress, matrixRow);
-		let d = this.cell.dataset.direction;
+		//let d = this.cell.dataset.direction;
 
 
 		if (!bSuppress) {

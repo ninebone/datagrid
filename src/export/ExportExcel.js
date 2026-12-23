@@ -170,8 +170,16 @@ export class ExportExcel {
                     }
 
                     const cell = worksheet.getCell(excelRow, colIndex);
-                    const cellText = extractPlainText(th.innerText);
+                    const dataExpr = th.getAttribute("data-expr");
+                    let rawHeaderText = th.innerText;
+
+                    if (excelMode === "expr" && dataExpr) {
+                        rawHeaderText = exprEngine.evaluate(dataExpr, viewItems, sheetTotalCount, false);
+                    }
+
+                    const cellText = extractPlainText(rawHeaderText);
                     cell.value = cellText;
+
                     cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
 
                     if (options.applyHeader) {

@@ -104,7 +104,7 @@ export class CellRenderScheduler {
         }, 0);
     }
 
-   bindGroupRow($tr, allRecords, groupRecord, virtualIndex, generation = 0, isAsync = true) {
+    bindGroupRow($tr, allRecords, groupRecord, virtualIndex, generation = 0, isAsync = true) {
         const subRowIndex = parseInt($tr.dataset.subrow, 10) || 0;
         const matrixRow = (virtualIndex * this.#sheet.template.length) + subRowIndex;
 

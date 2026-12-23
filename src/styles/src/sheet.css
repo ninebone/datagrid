@@ -2,6 +2,7 @@ nine-table-sheet {
     --sheet-bg: transparent;
     --sheet-nodata-color: #9ca3af;
     --sheet-fixed-brightness: 99%;
+    --sheet-fixed-shadow-color: rgba(15, 23, 42, 0.3);
 
     display: none;
     grid-template-columns: 1fr 0;
@@ -54,6 +55,26 @@ nine-table-sheet {
         overflow-y: hidden;
         scrollbar-width: none;
         &::-webkit-scrollbar { display: none; height: 0px; width: 0px; }
+    }
+
+    .ng-container-left::after,
+    .ng-container-right::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 5px;
+        pointer-events: none;
+        z-index: 3;
+        opacity: 0.1;
+    }
+    .ng-container-left::after {
+        right: 0;
+        background: linear-gradient(to left, var(--sheet-fixed-shadow-color), transparent);
+    }
+    .ng-container-right::before {
+        left: 0;
+        background: linear-gradient(to right, var(--sheet-fixed-shadow-color), transparent);
     }
 
     .nodata-overlay {

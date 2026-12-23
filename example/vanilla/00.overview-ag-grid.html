@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AG Grid ::: Overview</title>
     <script type="text/javascript" src="_data/example-data.js"></script>
-    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@ninebone/util@latest/dist/nine-util.umd.js"></script>
+    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@ninebone/core@latest/dist/nine-core.umd.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/ag-grid-community/dist/ag-grid-community.min.js"></script>
 </head>
 <body style="font-family: sans-serif; margin: 16px;">
@@ -119,7 +119,7 @@
     const api = agGrid.createGrid(gridDiv, gridOptions);
 
     const selectList = async () => {
-        const rows = await exampleData.loadJsonData('/datagrid/example/vanilla/_data/json/example-data.json', { limit: DATA_CNT });
+        const rows = await exampleData.generateRandomData( DATA_CNT );
 		api.setGridOption("rowData", rows);
     };
     selectList();

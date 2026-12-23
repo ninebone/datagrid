@@ -275,6 +275,7 @@
         --sheet-bg: #25252b;
         --sheet-nodata-color: #9ca3af;
         --sheet-fixed-brightness: 99%;
+        --sheet-fixed-shadow-color: rgba(255, 255, 255, 0.45);
     }
 
 
