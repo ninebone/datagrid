@@ -32,6 +32,7 @@ Tired of heavy, overly complex JavaScript data grids? **Ninelab HTML Table** pre
 ### 1. Installation
 
 ```bash
+npm install @ninebone/core
 npm install @ninebone/datagrid
 ```
 
