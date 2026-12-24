@@ -5,16 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "gen:data": "node ../scripts/generate-json.mjs 100000 public/data/json/example-data.json 50000 && node ../scripts/generate-json-2.mjs 100000 public/data/json2/example-data.json 50000",
-    "predev": "npm run gen:data",
-    "prebuild": "npm run gen:data",
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
     "@ninebone/core": "^0.0.7",
-    "@ninebone/datagrid": "^0.5.13",
+    "@ninebone/datagrid": "^0.5.14",
     "@ninebone/ux": "^1.0.348",
     "exceljs": "^4.4.0",
     "react": "^19.2.8",

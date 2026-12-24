@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 
-import { nine, trace } from '@ninebone/util'
+import { nine, trace } from '@ninebone/core'
 
 const baseUrl = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
 const withBase = (path) => `${baseUrl}/${path.replace(/^\/+/, '')}`;

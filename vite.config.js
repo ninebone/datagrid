@@ -23,12 +23,15 @@ export default defineConfig({
             formats: ['es', 'umd']
         },
         rollupOptions: {
-            external: ['@ninebone/core'],
-            output: {
-                globals: {
-                    '@ninebone/core': 'nine'
-                }
-            }
+          external: ['@ninebone/core', 'exceljs', 'html2canvas', 'jspdf'],
+          output: {
+            globals: {
+              '@ninebone/core': 'NineCore',
+              exceljs: 'ExcelJS',
+              html2canvas: 'html2canvas',
+              jspdf: 'jspdf',
+            },
+          },
         },
         sourcemap: true,
         emptyOutDir: true
