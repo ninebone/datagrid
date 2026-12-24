@@ -298,14 +298,23 @@ cell-combo-panel.loading::before {
 .cell-edit-cover {
     position: absolute;
     inset: 0;
-    display: flex;
-    align-items: center;
     z-index: 1;
     user-select: none;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     padding: 0 4px;
+    display: flex;
+    align-items: center;
+}
+
+.cell-edit-cover.is-html {
+    display: flex;
+    align-items: center;
+}
+.cell-edit-cover:not(.is-html) {
+    display: block;
+    line-height: 30px; /* 또는 행 높이에 맞게 상속 / 아래 대안 참고 */
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 td[disabled="true"] {

@@ -327,66 +327,85 @@ export class CellNavigation {
 	}
 
 	#findCell = (matrixRow, col, direction = null, maxSteps = 100) => {
-		const step = direction === 'up' ? -1 : 1;
-		const limit = direction ? maxSteps : 1;
+		if (direction) {
+			const viewItems = this.#sheet.view.getArray() || [];
+			const curVirtualIdx = parseInt(this.#currentTr?.dataset.virtualIndex, 10);
+			const isUp = direction === 'up';
 
-		for (let i = 0; i < limit; i++) {
-			const row = matrixRow + (i * step);
-			if (row < 0) return null;
+			// 1. 전체 가상 데이터 기준 마지막/첫 행이면 무조건 정지
+			if (!Number.isNaN(curVirtualIdx)) {
+				if (!isUp && curVirtualIdx >= viewItems.length - 1) return null;
+				if (isUp && curVirtualIdx <= 0) return null;
+			}
 
-			const $tr = this.#sheet.querySelector(`tbody tr[data-matrix-row="${row}"]`);
-			if (!$tr) return null;
+			const visibleTrs = Array.from(
+				this.#sheet.querySelectorAll('.ng-container-body tbody.body tr')
+			).filter(tr => tr.style.display !== 'none' && tr.dataset.matrixRow && tr.dataset.matrixRow !== 'null');
 
-			const dataIndex = parseInt($tr.dataset.index, 10);
+			const curMatrixRow = parseInt(this.#currentTr.dataset.matrixRow, 10);
+			const curIdx = visibleTrs.findIndex(tr => parseInt(tr.dataset.matrixRow, 10) === curMatrixRow);
+			if (curIdx === -1) return null;
 
-			let targetCell = this.#sheet.querySelector(`tbody tr[data-matrix-row="${row}"] td[data-col="${col}"]`);
+			const step = isUp ? -1 : 1;
+
+			// 2. DOM 풀 끝단인데 뷰포트 스크롤도 바닥/천장이면 정지
+			const bodyViewport = this.#sheet.querySelector('.ng-sheet-body');
+			if (bodyViewport) {
+				const maxScrollTop = Math.max(0, bodyViewport.scrollHeight - bodyViewport.clientHeight);
+				if (!isUp && curIdx === visibleTrs.length - 1 && bodyViewport.scrollTop >= maxScrollTop - 1) {
+					return null;
+				}
+				if (isUp && curIdx === 0 && bodyViewport.scrollTop <= 0) {
+					return null;
+				}
+			}
+
+			for (let i = curIdx + step; i >= 0 && i < visibleTrs.length; i += step) {
+				const $tr = visibleTrs[i];
+				const row = parseInt($tr.dataset.matrixRow, 10);
+				const targetCell = this.#getCellInRow($tr, row, parseInt($tr.dataset.index, 10), col);
+
+				if (targetCell && !this.#isHiddenCell(targetCell)) {
+					return targetCell;
+				}
+			}
+			return null;
+		}
+
+		if (matrixRow < 0) return null;
+		const $tr = this.#sheet.querySelector(`tbody tr[data-matrix-row="${matrixRow}"]`);
+		if (!$tr) return null;
+
+		return this.#getCellInRow($tr, matrixRow, parseInt($tr.dataset.index, 10), col);
+	};
+
+	#getCellInRow = ($tr, row, dataIndex, col) => {
+		let targetCell = $tr.querySelector(`td[data-col="${col}"]`);
+		if (!targetCell) {
+			$tr.querySelectorAll('td').forEach($cell => {
+				const cellCol = parseInt($cell.dataset.col, 10);
+				const colSpan = parseInt($cell.colSpan, 10) || 1;
+				if (col >= cellCol && col < cellCol + colSpan) {
+					targetCell = $cell;
+				}
+			});
+		}
+
+		if (!targetCell && !Number.isNaN(dataIndex)) {
+			targetCell = this.#sheet.querySelector(`tbody tr[data-index="${dataIndex}"] td[data-col="${col}"]`);
 			if (!targetCell) {
-				this.#sheet.querySelectorAll(`tbody tr[data-matrix-row="${row}"] td`).forEach($cell => {
+				this.#sheet.querySelectorAll(`tbody tr[data-index="${dataIndex}"] td`).forEach($cell => {
 					const cellCol = parseInt($cell.dataset.col, 10);
 					const colSpan = parseInt($cell.colSpan, 10) || 1;
-
 					if (col >= cellCol && col < cellCol + colSpan) {
 						targetCell = $cell;
 					}
 				});
-
-				if (!targetCell) {
-					targetCell = this.#sheet.querySelector(`tbody tr[data-index="${dataIndex}"] td[data-col="${col}"]`);
-
-					if (!targetCell) {
-						this.#sheet.querySelectorAll(`tbody tr[data-index="${dataIndex}"] td`).forEach($cell => {
-							const cellCol = parseInt($cell.dataset.col, 10);
-							const colSpan = parseInt($cell.colSpan, 10) || 1;
-
-							if (col >= cellCol && col < cellCol + colSpan) {
-								targetCell = $cell;
-							}
-						});
-					}
-				}
-			}
-
-			// 방향 지정 없이 단건 조회하는 경우
-			if (!direction) {
-				return targetCell;
-			}
-
-			if (targetCell && this.#isHiddenCell(targetCell)) {
-				continue;
-			}
-
-			if (targetCell) {
-				//trace.log(this.#isHiddenCell(targetCell), targetCell.classList.contains('hidden'));
-				return targetCell;
 			}
 		}
 
-		trace.log(matrixRow, col, direction);
-
-
-		return null;
+		return targetCell;
 	}
-
 
 	#getUpCell = () => {
 		const col = parseInt(this.#currentCell.dataset.col, 10);

@@ -691,12 +691,20 @@ export class EditableCellElement extends CellElement {
 		});
 
 
+		/**
 		this.cell.addEventListener("focusout", (e) => {
 			if (!this.#isEditing) return;
 
 			if (e.relatedTarget && this.cell.contains(e.relatedTarget)) return;
 
 			if (this.sheet.navigation.currentCell === this.cell) return;
+
+			this.exitEdit();
+		}); */
+		this.cell.addEventListener("focusout", (e) => {
+			if (!this.#isEditing) return;
+
+			if (e.relatedTarget && this.cell.contains(e.relatedTarget)) return;
 
 			this.exitEdit();
 		});
@@ -767,6 +775,8 @@ export class EditableCellElement extends CellElement {
 				? this.getExprValue(expr, this.tr.data, this.tr.dataset.row)
 				: this.displayText;
 			const nextValue = rawValue ?? "";
+
+			this.#cover.classList.toggle("is-html", isHtml);
 
 			if (isHtml) {
 				this.#cover.innerHTML = nextValue;
