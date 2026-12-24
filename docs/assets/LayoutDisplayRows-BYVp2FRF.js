@@ -1,4 +1,4 @@
-import{a as e,n as t,r as n}from"./index-D7mR7CSS.js";import{n as r}from"./nine-table-CZukvXe9.js";var i=e(n(),1),a=t(),o=()=>{let e=(0,i.useRef)(null),t=(0,i.useRef)(null),n=(0,i.useRef)(null),o=(0,i.useRef)(null),u=e=>{e.current&&e.current.provider.add({getCommonCode:e=>r.generateCommonCode(e),style:`
+import{i as e}from"./rolldown-runtime-COiEfhsA.js";import{i as t,r as n}from"./index-JMxKah13.js";import{n as r}from"./nine-table-C2SmJSKl.js";var i=e(t(),1),a=n(),o=()=>{let e=(0,i.useRef)(null),t=(0,i.useRef)(null),n=(0,i.useRef)(null),o=(0,i.useRef)(null),u=e=>{e.current&&e.current.provider.add({getCommonCode:e=>r.generateCommonCode(e),style:`
                 tr.first { height: 36px; }
                 tr.second { height: 36px; }
                 th.gray, td.gray {

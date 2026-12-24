@@ -1,4 +1,4 @@
-import{a as e,n as t,r as n}from"./index-D7mR7CSS.js";import{n as r}from"./nine-table-CZukvXe9.js";var i=e(n(),1),a=t(),o=()=>{let e=(0,i.useRef)(null),t=async(t={})=>{let n=await r.generateRandomData(3e3);e.current.data.set(n)},n=()=>{localStorage.setItem(`lang`,`en`),e.current.refresh()},o=()=>{localStorage.setItem(`lang`,`ko`),e.current.refresh()},c=async()=>{e.current.exportExcel()},l=async()=>{e.current.exportCsv()},u=async()=>{e.current.exportPdf()};return(0,i.useEffect)(()=>{e.current?.provider.add({style:`
+import{i as e}from"./rolldown-runtime-COiEfhsA.js";import{i as t,r as n}from"./index-JMxKah13.js";import{n as r}from"./nine-table-C2SmJSKl.js";var i=e(t(),1),a=n(),o=()=>{let e=(0,i.useRef)(null),t=async(t={})=>{let n=await r.generateRandomData(3e3);e.current.data.set(n)},n=()=>{localStorage.setItem(`lang`,`en`),e.current.refresh()},o=()=>{localStorage.setItem(`lang`,`ko`),e.current.refresh()},c=async()=>{e.current.exportExcel()},l=async()=>{e.current.exportCsv()},u=async()=>{e.current.exportPdf()};return(0,i.useEffect)(()=>{e.current?.provider.add({style:`
 				tr.first {
 					height: 36px;
 				}
