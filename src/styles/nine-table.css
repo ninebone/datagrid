@@ -335,6 +335,7 @@ td[text-align="left"] {
     }
     .cell-edit-cover {
         justify-content: flex-start;
+        text-align: left;
     }
 }
 td[text-align="center"] {
@@ -343,6 +344,7 @@ td[text-align="center"] {
     }
     .cell-edit-cover {
         justify-content: center;
+        text-align: center;
     }
 }
 td[text-align="right"] {
@@ -351,8 +353,10 @@ td[text-align="right"] {
     }
     .cell-edit-cover {
         justify-content: flex-end;
+        text-align: right;
     }
 }
+
 .CELL-RENDERER {      /* Parent cell hook */
     text-align: left;
     span.wrapper {
@@ -594,29 +598,37 @@ cell-radio {
 
 
 
-
 td.CELL-RENDERER {
     height: 1px;
 }
 
 cell-renderer {
-    display: flex;
-    width: 100%;
-    height: 100%;
-    container-type: size;
+	display: flex;
+	align-items: center;
+	width: 100%;
+	height: 100%;
+	container-type: size;
 
-    span.wrapper {
-        display: flex;
-        align-items: center;
-        flex: 1 1 auto;
-        width: 100%;
-        height: 100%;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        text-align: inherit;
-    }
+	> span.wrapper {
+		flex: 1 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		text-align: inherit;
+
+		&:not(.is-html) {
+			display: block;
+			height: auto;
+			white-space: nowrap;
+			text-overflow: ellipsis;
+		}
+
+		&.is-html {
+			display: flex;
+			align-items: center;
+			align-content: center;
+			height: 100%;
+		}
+	}
 }
 
 
@@ -1776,6 +1788,7 @@ nine-table-filter-panel.loading::before {
         --sheet-bg: #25252b;
         --sheet-nodata-color: #9ca3af;
         --sheet-fixed-brightness: 99%;
+        --sheet-fixed-shadow-color: rgba(255, 255, 255, 0.45);
     }
 
 
@@ -2336,6 +2349,7 @@ nine-table-sheet {
     --sheet-bg: transparent;
     --sheet-nodata-color: #9ca3af;
     --sheet-fixed-brightness: 99%;
+    --sheet-fixed-shadow-color: rgba(15, 23, 42, 0.3);
 
     display: none;
     grid-template-columns: 1fr 0;
@@ -2388,6 +2402,26 @@ nine-table-sheet {
         overflow-y: hidden;
         scrollbar-width: none;
         &::-webkit-scrollbar { display: none; height: 0px; width: 0px; }
+    }
+
+    .ng-container-left::after,
+    .ng-container-right::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 5px;
+        pointer-events: none;
+        z-index: 3;
+        opacity: 0.1;
+    }
+    .ng-container-left::after {
+        right: 0;
+        background: linear-gradient(to left, var(--sheet-fixed-shadow-color), transparent);
+    }
+    .ng-container-right::before {
+        left: 0;
+        background: linear-gradient(to right, var(--sheet-fixed-shadow-color), transparent);
     }
 
     .nodata-overlay {
