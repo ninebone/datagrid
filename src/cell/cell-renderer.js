@@ -12,25 +12,37 @@ class CellRenderer extends CellElement {
 		super.connectedCallback();
 
 		this.#renderer();
+	}
 
-		this.#target = this.querySelector("span");
+	#isHtml() {
+		return this.cell?.getAttribute("html") === "true";
 	}
 
 	refresh = () => {
-
 		super.refresh();
 
-		if (this.cell.getAttribute("html") === "true") {
-			this.#target.innerHTML = this.getDisplayText();
+		if (!this.#target) return;
+
+		const text = this.getDisplayText();
+		const isHtml = this.#isHtml();
+
+		this.#target.classList.toggle("is-html", isHtml);
+		if (isHtml) {
+			this.#target.innerHTML = text;
 		} else {
-			this.#target.textContent = this.getDisplayText();
+			this.#target.textContent = text;
 		}
 	};
 
 	#renderer = () => {
-		this.innerHTML = `
-            <span class="wrapper">${this.#content}</span>
-       `;
+		const isHtml = this.#isHtml();
+		this.innerHTML = `<span class="wrapper${isHtml ? ' is-html' : ''}"></span>`;
+
+		this.#target = this.querySelector('span.wrapper');
+		if (this.#target) {
+			if (isHtml) this.#target.innerHTML = this.#content;
+			else this.#target.textContent = this.#content;
+		}
 	};
 
 	get #content() {
