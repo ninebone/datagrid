@@ -480,7 +480,7 @@ export class ngData {
 				v: convert(jsonArray[i])
 			};
 
-			jsonArray[i] = null;
+			//jsonArray[i] = null;
 		}
 
 		return arr;
