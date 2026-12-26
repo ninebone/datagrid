@@ -140,6 +140,8 @@ export class SheetView {
 		else {
 			this.#cachedVisibleRecords = validRecords;
 		}
+
+		//trace.log(this.#cachedVisibleRecords);
 	}
 
 	setSorting = (columns) => {

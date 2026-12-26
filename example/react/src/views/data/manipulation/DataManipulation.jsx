@@ -63,7 +63,7 @@ const Radio = () => {
 		tableRef.current.provider.add({
 			style: `
 				tr.first {
-					height: 36px;
+					height: 46px;
 				}
 				tr.second {
 					height: 36px;

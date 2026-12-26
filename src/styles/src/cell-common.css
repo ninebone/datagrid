@@ -34,28 +34,19 @@ td[disabled="true"] {
 }
 
 td[text-align="left"] {
-    input {
-        text-align: left;
-    }
-    .cell-edit-cover {
+    * {
         justify-content: flex-start;
         text-align: left;
     }
 }
 td[text-align="center"] {
-    input {
-        text-align: center;
-    }
-    .cell-edit-cover {
+    * {
         justify-content: center;
         text-align: center;
     }
 }
 td[text-align="right"] {
-    input {
-        text-align: right;
-    }
-    .cell-edit-cover {
+    * {
         justify-content: flex-end;
         text-align: right;
     }

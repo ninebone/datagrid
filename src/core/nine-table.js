@@ -83,6 +83,7 @@ export default class NineTable extends HTMLElement {
     get shadow() { return this.#shadowRoot; }
     get dataManager() { return this.#dataManager; }
     get data() { return this.#dataManager.data; }
+    get layoutManager() { return this.#layoutManager; }
     //get row() { return this.#dataManager.row; }
 
 

@@ -24,6 +24,7 @@ export class ngData {
 	#parent;
 	#nextId = 0;
 	#defaultHeight = [];
+	#cacheCount = 0;
 
 	static META_INDEX = {
 		FILTER: 0,
@@ -55,6 +56,15 @@ export class ngData {
 	getRawRecords = () => {
 		return this.#parent.rawRecords || [];
 	};
+
+
+	#resetCount = () => {
+		this.#cacheCount = this.#getValidRecords().length;
+	};
+
+	get length() {
+		return this.#cacheCount;
+	}
 
 	get count() {
 		return this.length;
@@ -207,8 +217,8 @@ export class ngData {
 		});
 
 		(this.#parent.rawRecords || []).forEach(v => {
-			if (!v.__ng) v.__ng = this.#getDefaultMeta();
-			v.__ng.height = this.#defaultHeight.slice();
+			//if (!v.__ng) v.__ng = this.#getDefaultMeta();
+			//v.__ng.height = this.#defaultHeight.slice();
 		});
 	};
 
@@ -219,35 +229,152 @@ export class ngData {
 		this.set(v);
 	}
 
-	#invalidate = () => {
-		this.#host.shadowRoot.querySelectorAll("nine-table-sheet").forEach($el => {
-			$el.invalidate();
+	#invalidatePending = null;
+
+	#invalidate1 = () => {
+		if (this.#invalidatePending) {
+			return this.#invalidatePending;
+		}
+
+		this.#invalidatePending = new Promise((resolve, reject) => {
+			requestAnimationFrame(() => {
+				try {
+					const start = performance.now();
+
+					this.#host.shadowRoot
+						.querySelectorAll("nine-table-sheet")
+						.forEach(sheet => sheet.invalidate());
+
+					this.#host.shadowRoot
+						.querySelector("nine-table-sheets-footer")
+						?.refresh();
+
+					this.#host.layoutManager?.applyAutoHeight?.();
+
+					const elapsed = performance.now() - start;
+
+					resolve(elapsed);
+
+				} catch (error) {
+					reject(error);
+
+				} finally {
+					this.#invalidatePending = null;
+				}
+			});
 		});
 
-		this.#host.shadowRoot.querySelector("nine-table-sheets-footer")?.refresh();
+		return this.#invalidatePending;
+	};
+
+	#invalidate = () => {
+		//setTimeout(() => {
+			this.#host.shadowRoot
+				.querySelectorAll("nine-table-sheet")
+				.forEach(sheet => sheet.invalidate());
+
+			requestAnimationFrame(() => {
+				this.#host.shadowRoot
+					.querySelector("nine-table-sheets-footer")
+					?.refresh();
+			});
+			//this.#host.layoutManager?.applyAutoHeight?.();
+		//});
+
 	};
 
 	set = (dataSource) => {
-		const loadData = () => {
-			this.#host.loading = true;
-			setTimeout(() => {
-				try {
-					this.clear();
-					this.add(dataSource, false);
-					this.#invalidate();
-				} finally {
-					setTimeout(() => {
-						this.#host.loading = false;
-					});
-				}
-			});
-		};
 
-		if (this.#host.loaded) {
-			loadData();
-		} else {
-			this.#host.addEventListener(NINE_TABLE.EVENT.LOAD, loadData, { once: true });
-		}
+		return new Promise((resolve, reject) => {
+
+			const loadData = () => {
+				const start = performance.now();
+
+				this.#host.loading = true;
+
+				const scheduled = performance.now();
+
+				const callbackStart = performance.now();
+
+				const result = {
+					rows: Array.isArray(dataSource)
+						? dataSource.length
+						: 1,
+
+					timerDelay: callbackStart - scheduled,
+
+					clear: 0,
+					add: 0,
+					invalidate: 0,
+					processing: 0,
+					total: 0
+				};
+
+				try {
+					let t = performance.now();
+
+					this.clear(false);
+
+					result.clear = performance.now() - t;
+
+					t = performance.now();
+
+					this.add(dataSource, false, false);
+
+					result.add = performance.now() - t;
+
+					t = performance.now();
+
+					this.#invalidate();
+
+					result.invalidate = performance.now() - t;
+
+					result.processing =
+						performance.now() - callbackStart;
+
+					// 기존 loading 해제 흐름 유지
+					//setTimeout(() => {
+						this.#host.loading = false;
+
+
+						result.total =
+							performance.now() - start;
+						/**
+						console.group(
+							`[NineTable] ${result.rows.toLocaleString()} rows`
+						);
+
+						console.table({
+							"Timer Delay": { ms: result.timerDelay.toFixed(3) },
+							"Clear": { ms: result.clear.toFixed(3) },
+							"Add": { ms: result.add.toFixed(3) },
+							"Invalidate": { ms: result.invalidate.toFixed(3) },
+							"Processing": { ms: result.processing.toFixed(3) },
+							"Total": { ms: result.total.toFixed(3) }
+						});
+
+						console.groupEnd();
+						*/
+						resolve(result);
+
+					//}, 0);
+
+				} catch (error) {
+					this.#host.loading = false;
+					reject(error);
+				}
+			};
+
+			if (this.#host.loaded) {
+				loadData();
+			} else {
+				this.#host.addEventListener(
+					NINE_TABLE.EVENT.LOAD,
+					loadData,
+					{ once: true }
+				);
+			}
+		});
 	};
 
 
@@ -255,61 +382,106 @@ export class ngData {
 		return this.#nextId++;
 	}
 
-	get length() {
-		return this.#getValidRecords().length;
-	}
 
-	get count() {
-		return this.length;
-	}
 
-	getRowCount() {
-		return this.length;
-	}
 
 	#getDefaultMeta = (rowid = 0) => {
 
 		return {
 			rowState: ngData.ROW_STATE.EMPTY,
-			deleted: false,
-			filtered: false,
-			height: this.#defaultHeight.slice(),
-			o: {},
-			c: {},
-			__: [0, 0, 0, 0, ngData.ROW_STATE.EMPTY, false, false, true, false, true, true, false, this.#defaultHeight.slice(), -1, {}, {}],
+			//deleted: false,
+			//filtered: false,
+			//height: this.#defaultHeight.slice(),
+			//o: {},
+			//c: {},
+			//__: [0, 0, 0, 0, ngData.ROW_STATE.EMPTY, false, false, true, false, true, true, false, this.#defaultHeight.slice(), -1, {}, {}],
 			_: [rowid, NINE_TABLE.ROW_STATE.EMPTY, [], []],
 		};
 	};
 
 	reset = () => {
 		this.#parent.rawRecords = [];
+		this.#cacheCount = 0;
 		this.#invalidate();
 	};
 
-	clear = () => {
+	clear = (invalidate = true) => {
 		this.#parent.rawRecords = [];
+
 		if (this.#parent.viewRecords?.reset) {
 			this.#parent.viewRecords.reset();
 		}
 
 		this.#nextId = 0;
+		this.#cacheCount = 0;
 
-		this.#invalidate();
+		if (invalidate) {
+			this.#invalidate();
+		}
+	};
+
+	/**
+	 * 내부 레코드({ v: [...] }) 또는 레코드 배열을 JSON 객체로 변환
+	 * @param {object|Array} arr - 단일 레코드 또는 레코드 배열
+	 * @param {boolean} includeMeta - __ng 메타 포함 여부 (기본: false, 순수 JSON)
+	 */
+	toJson = (arr, includeMeta = false) => {
+		if (!arr) return arr;
+
+		const isSingle = !Array.isArray(arr);
+		const targetArr = isSingle ? [arr] : arr;
+		const fields = this.#host.fields.get();
+
+		const result = targetArr
+			.filter(o => o && !o.__ng?.deleted)
+			.map(o => {
+				const obj = {};
+				for (let i = 0; i < fields.length; i++) {
+					const colnm = fields[i];
+					obj[colnm] = o.v ? o.v[i] : o[colnm];
+				}
+				if (includeMeta && o.__ng) {
+					obj.__ng = o.__ng;
+				}
+				return obj;
+			});
+
+		return isSingle ? result[0] : result;
 	};
 
 	#json2Array = (jsonArray) => {
-		if (!Array.isArray(jsonArray)) jsonArray = [jsonArray];
+		if (!Array.isArray(jsonArray)) {
+			jsonArray = [jsonArray];
+		}
 
-		const fields = this.#host.fields.get().length > 0 ? this.#host.fields.get() : Object.keys(jsonArray[0] || {});
-		const arr = [];
+		const configuredFields = this.#host.fields.get();
 
-		jsonArray.forEach(json => {
-			const o = { v: [] };
-			fields.forEach(colnm => {
-				o.v.push(json[colnm] !== undefined && json[colnm] !== null ? json[colnm] : "");
-			});
-			arr.push(o);
-		});
+		const fields = configuredFields.length > 0
+			? configuredFields
+			: Object.keys(jsonArray[0] || {});
+
+		const rowCount = jsonArray.length;
+		const colCount = fields.length;
+
+		const arr = new Array(rowCount);
+
+		// 필드별 접근 코드를 한 번만 생성
+		const body = fields
+			.map(field => `row[${JSON.stringify(field)}] ?? ""`)
+			.join(",");
+
+		const convert = new Function(
+			"row",
+			`return [${body}];`
+		);
+
+		for (let i = 0; i < rowCount; i++) {
+			arr[i] = {
+				v: convert(jsonArray[i])
+			};
+
+			jsonArray[i] = null;
+		}
 
 		return arr;
 	};
@@ -320,8 +492,8 @@ export class ngData {
 			const rowid = this.nextId;
 
 			o.m = this.#getDefaultMeta(rowid);
-			o.__ng = o.m;
-			o.__ng.rowid = rowid;
+			//o.__ng = o.m;
+			//o.__ng.rowid = rowid;
 			//o.__ng.rowState = ngData.ROW_STATE.INSERT;
 
 			o.m._[NINE_TABLE.META.INDEX.ROWID] = rowid;
@@ -339,29 +511,168 @@ export class ngData {
 		return index;
 	}
 
-	add = (dataSource, updateState = true) => {
-		if (dataSource === undefined) dataSource = {};
+
+	add = (dataSource, updateState = true, invalidate = true) => {
+
+		/**
+		const totalStart = performance.now();
+
+		const result = {
+			rows: 0,
+			json2Array: 0,
+			defaultInsert: 0,
+			concat: 0,
+			count: 0,
+			updateState: 0,
+			invalidate: 0,
+			dispatchEvent: 0,
+			total: 0
+		};
+		*/
+		//let t;
+
+		// 1. 데이터 기본값 처리
+		if (dataSource === undefined) {
+			dataSource = {};
+		}
+
+		// 2. JSON -> 내부 배열 변환
+		//t = performance.now();
+
 		const arr = this.#json2Array(dataSource);
+
+		//result.json2Array = performance.now() - t;
+		//result.rows = arr.length;
+
+
+		// 3. 메타데이터 생성
+		//t = performance.now();
 
 		const processedArr = this.#defaultInsert(arr);
 
-		this.#parent.rawRecords = this.#parent.rawRecords.concat(processedArr);
+		//result.defaultInsert = performance.now() - t;
+
+
+		// 4. rawRecords에 데이터 추가
+		//t = performance.now();
+
+		/**
+		this.#parent.rawRecords =
+			this.#parent.rawRecords.concat(processedArr);
+		*/
+
+		// 4. rawRecords에 데이터 추가
+		const current = this.#parent.rawRecords;
+
+		if (!current || current.length === 0) {
+			// set()의 clear() 직후 등 빈 상태면 복사 없이 바로 대입 (O(1))
+			this.#parent.rawRecords = processedArr;
+		} else {
+			// 기존 데이터가 있으면 배열 전체를 복제하지 않고 끝에 이어 붙임
+			const baseLen = current.length;
+			const addLen = processedArr.length;
+			current.length = baseLen + addLen;
+			for (let i = 0; i < addLen; i++) {
+				current[baseLen + i] = processedArr[i];
+			}
+		}
+
+		//result.concat = performance.now() - t;
+
+
+		// 5. 유효 레코드 수 계산
+		//t = performance.now();
+
+		this.#cacheCount += processedArr.length;
 
 		const row = this.count() - 1;
+
+		//result.count = performance.now() - t;
+
+
+		// 6. INSERT 상태 변경
+		//t = performance.now();
+
 		if (updateState) {
-			arr.forEach((_, idx) => {
-				const target = this.#parent.rawRecords[this.#parent.rawRecords.length - 1 - idx];
-				if (target) target.m._[NINE_TABLE.META.INDEX.ROW_STATE] = NINE_TABLE.ROW_STATE.INSERT;
+			processedArr.forEach(record => {
+				record.m._[
+					NINE_TABLE.META.INDEX.ROW_STATE
+				] = NINE_TABLE.ROW_STATE.INSERT;
 			});
 		}
 
-		this.#invalidate();
+		//result.updateState = performance.now() - t;
 
-		this.#host.dispatchEvent(new CustomEvent(NINE_TABLE.EVENT.ROW_ADDED, {
-			bubbles: true,
-			detail: { target: this.#host, rowid: processedArr.length > 0 ? processedArr[0].m._[NINE_TABLE.META.INDEX.ROWID] : null }
-		}));
 
+		// 7. 화면 갱신 요청
+		//t = performance.now();
+
+		if (invalidate) {
+			this.#invalidate();
+		}
+
+
+		//result.invalidate = performance.now() - t;
+
+
+		// 8. ROW_ADDED 이벤트 발생
+		//t = performance.now();
+
+		this.#host.dispatchEvent(
+			new CustomEvent(NINE_TABLE.EVENT.ROW_ADDED, {
+				bubbles: true,
+				detail: {
+					target: this.#host,
+					rowid: processedArr.length > 0
+						? processedArr[0].m._[
+							NINE_TABLE.META.INDEX.ROWID
+						]
+						: null
+				}
+			})
+		);
+
+		//result.dispatchEvent = performance.now() - t;
+
+
+		// 9. 전체 실행 시간
+		//result.total = performance.now() - totalStart;
+
+		/**
+		// 10. 측정 결과 출력
+		console.group(
+			`[NineTable ADD] ${result.rows.toLocaleString()} rows`
+		);
+
+		console.table({
+			"JSON → Array": {
+				ms: result.json2Array.toFixed(3)
+			},
+			"Default Insert": {
+				ms: result.defaultInsert.toFixed(3)
+			},
+			"Array Concat": {
+				ms: result.concat.toFixed(3)
+			},
+			"Count": {
+				ms: result.count.toFixed(3)
+			},
+			"Update State": {
+				ms: result.updateState.toFixed(3)
+			},
+			"Invalidate": {
+				ms: result.invalidate.toFixed(3)
+			},
+			"Dispatch Event": {
+				ms: result.dispatchEvent.toFixed(3)
+			},
+			"TOTAL": {
+				ms: result.total.toFixed(3)
+			}
+		});
+
+		console.groupEnd();
+		*/
 		return row;
 	};
 
@@ -374,6 +685,9 @@ export class ngData {
 		if (arr.length === 0) return -1;
 
 		let targetIndex = this.#getIndexFromRow(rowid);
+		if (targetIndex === -1) {
+			targetIndex = this.#parent.rawRecords.length;
+		}
 		/**
 		if (rowid !== undefined && rowid !== null) {
 			targetIndex = this.#parent.rawRecords.findIndex(record => {
@@ -389,6 +703,8 @@ export class ngData {
 		//}
 
 		this.#parent.rawRecords.splice(targetIndex, 0, ...processedArr);
+
+		this.#cacheCount += processedArr.length;
 
 		if (updateState) {
 			processedArr.forEach((_, idx) => {
@@ -411,44 +727,164 @@ export class ngData {
 	};
 
 	remove = (v) => {
-		let arr = [];
-		if (Array.isArray(v)) {
-			arr = at;
-		//} else if (typeof at === "undefined") {
-		//	arr = [this.#parent.host.row.at];
-		} else {
-			arr = [parseInt(v, 10)];
+		const rawList = Array.isArray(v) ? v : [parseInt(v, 10)];
+		if (rawList.length === 0) return 0;
+
+		const ROWID_IDX = NINE_TABLE.META.INDEX.ROWID;
+		const STATE_IDX = NINE_TABLE.META.INDEX.ROW_STATE;
+		const INSERT_STATE = NINE_TABLE.ROW_STATE.INSERT;
+		const DELETE_STATE = NINE_TABLE.ROW_STATE.DELETE;
+
+		// 1. 삭제 대상 rowid Set (O(U))
+		const targetIds = new Set();
+		for (let i = 0; i < rawList.length; i++) {
+			const id = parseInt(rawList[i], 10);
+			if (!Number.isNaN(id)) targetIds.add(id);
+		}
+		if (targetIds.size === 0) return 0;
+
+		const records = this.#parent.rawRecords;
+		const nextRecords = [];
+		let removedCount = 0;
+		let needsCompact = false;
+
+		// 2. rawRecords 전체를 딱 1번만 순회 (O(N))
+		for (let i = 0; i < records.length; i++) {
+			const record = records[i];
+			const meta = record?.m?._;
+			if (!meta) {
+				nextRecords.push(record);
+				continue;
+			}
+
+			const rowid = meta[ROWID_IDX];
+			if (!targetIds.has(rowid)) {
+				nextRecords.push(record);
+				continue;
+			}
+
+			const state = meta[STATE_IDX];
+			if (state === INSERT_STATE) {
+				// INSERT 상태는 배열에서 물리 제거
+				needsCompact = true;
+				removedCount++;
+			} else {
+				if (state !== DELETE_STATE) {
+					meta[STATE_IDX] = DELETE_STATE;
+					removedCount++;
+				}
+				nextRecords.push(record);
+			}
 		}
 
-		let arrIndex = [];
-		arr.forEach(rowid => {
-			arrIndex.push(this.#getIndexFromRow(rowid));
-		});
+		if (needsCompact) {
+			this.#parent.rawRecords = nextRecords;
+		}
 
-		const records = this.#parent.rawRecords;//this.#getValidRecords();
-
-		arrIndex.sort((a, b) => b - a).forEach(index => {
-			//if (validRecords[index]) {
-				const targetId = records[index].m._[NINE_TABLE.META.INDEX.ROWID];
-
-				if (records[index].m._[NINE_TABLE.META.INDEX.ROW_STATE] === NINE_TABLE.ROW_STATE.INSERT) {
-					this.#parent.rawRecords = this.#parent.rawRecords.filter(item => item.m._[NINE_TABLE.META.INDEX.ROWID] !== targetId);
-				} else {
-					this.#parent.rawRecords.forEach(item => {
-						if (item.m._[NINE_TABLE.META.INDEX.ROWID] === targetId) {
-							item.m._[NINE_TABLE.META.INDEX.ROW_STATE] = NINE_TABLE.ROW_STATE.DELETE;
-						}
-					});
-				}
-			//}
-		});
-
+		this.#rowIndexDirty = true; // update()용 인덱스 맵을 쓰고 있다면 같이 무효화
+		this.#resetCount();
 		this.#invalidate();
 
 		this.#host.dispatchEvent(new CustomEvent(NINE_TABLE.EVENT.ROW_REMOVED, {
 			bubbles: true,
-			detail: { target: this.#host, rowid: arr.length > 0 ? arr[0] : null }
+			detail: { target: this.#host, rowid: rawList[0] ?? null }
 		}));
+
+		return removedCount;
+	};
+
+	#rowIndexById = new Map();
+	#rowIndexDirty = true;
+
+	#rebuildRowIndex = () => {
+		const map = this.#rowIndexById;
+		map.clear();
+
+		const records = this.#parent.rawRecords || [];
+		const ROWID_IDX = NINE_TABLE.META.INDEX.ROWID;
+
+		for (let i = 0; i < records.length; i++) {
+			const meta = records[i]?.m?._;
+			if (!meta) continue;
+			map.set(meta[ROWID_IDX], records[i]);
+		}
+
+		this.#rowIndexDirty = false;
+	};
+
+	update = (updates, updateState = true) => {
+		if (!Array.isArray(updates)) {
+			updates = [updates];
+		}
+		if (updates.length === 0) return 0;
+
+		if (this.#rowIndexDirty) {
+			this.#rebuildRowIndex();
+		}
+
+		const fields = this.#host.fields.get();
+		const fieldCount = fields.length;
+		const STATE_IDX = NINE_TABLE.META.INDEX.ROW_STATE;
+		const DELETE_STATE = NINE_TABLE.ROW_STATE.DELETE;
+		const INSERT_STATE = NINE_TABLE.ROW_STATE.INSERT;
+		const UPDATE_STATE = NINE_TABLE.ROW_STATE.UPDATE;
+
+		// 1. rowid 기준 병합 (중복이 없을 때도 불필요한 객체 복사 최소화)
+		const updateMap = new Map();
+		for (let i = 0; i < updates.length; i++) {
+			const item = updates[i];
+			if (item == null || item.rowid == null) continue;
+
+			const rowid = Number(item.rowid);
+			if (!Number.isInteger(rowid)) continue;
+
+			const prev = updateMap.get(rowid);
+			if (!prev) {
+				updateMap.set(rowid, item);
+			} else {
+				updateMap.set(rowid, Object.assign(prev, item));
+			}
+		}
+
+		let updatedCount = 0;
+
+		// 2. 대상 레코드만 직접 조회 (O(U) vs 기존 O(N))
+		for (const [rowid, patch] of updateMap.entries()) {
+			const record = this.#rowIndexById.get(rowid);
+			const meta = record?.m?._;
+			if (!record || !meta) continue;
+
+			if (meta[STATE_IDX] === DELETE_STATE) continue;
+
+			let changed = false;
+			const values = record.v;
+
+			for (let i = 0; i < fieldCount; i++) {
+				const field = fields[i];
+				if (!Object.prototype.hasOwnProperty.call(patch, field)) continue;
+
+				const nextVal = patch[field];
+				if (!Object.is(values[i], nextVal)) {
+					values[i] = nextVal;
+					changed = true;
+				}
+			}
+
+			if (changed) {
+				updatedCount++;
+				if (updateState && meta[STATE_IDX] !== INSERT_STATE) {
+					meta[STATE_IDX] = UPDATE_STATE;
+				}
+			}
+		}
+
+		if (updatedCount > 0) {
+			setTimeout(() => {
+				this.#invalidate();
+			});
+		}
+
+		return updatedCount;
 	};
 
 	setValue = (rowid, colnm, value, updateState = true) => {
@@ -488,6 +924,8 @@ export class ngData {
 		}
 	};
 
+	#conv = (arr) => this.toJson(arr, true);
+	/**
 	#conv = (arr) => {
 		if (!arr) return arr;
 
@@ -505,5 +943,5 @@ export class ngData {
 		});
 
 		return isSingle ? result[0] : result;
-	};
+	}; */
 }

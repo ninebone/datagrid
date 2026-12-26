@@ -9,10 +9,7 @@ export class DataAPI {
         this.#host = host;
     }
 
-
-
     provider = {
-        // 스타일 데이터를 provider 객체 내부에서 직접 관리 (일반 메서드 축약형 사용)
         style: {
             value: '',
         },
@@ -24,6 +21,17 @@ export class DataAPI {
 
             if (style && typeof style === 'string') {
                 this.provider.style.value = style;
+                const $style = this.#host.shadowRoot.querySelector('#ng-provider-style');
+                if ($style) {
+                    $style.textContent = style;
+                } else {
+                    this.#host.addEventListener(NINE_TABLE.EVENT.LOAD, event => {
+                        const $style = this.#host.shadowRoot.querySelector('#ng-provider-style');
+                        if ($style) {
+                            $style.textContent = style;
+                        }
+                    }, { once: true });
+                }
             }
 
             if (Array.isArray(menuItems) || typeof menuItems === 'function') {

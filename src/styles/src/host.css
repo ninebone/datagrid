@@ -271,6 +271,28 @@
         }
     }
 
+    cell-button {
+        --cell-button-border: 1px solid #4b4b57;
+        --cell-button-color: #e5e7eb;
+        --cell-button-background: #2e2e36;
+
+        --cell-button-hover-border: 1px solid #5c5c6b;
+        --cell-button-hover-color: #f9fafb;
+        --cell-button-hover-background: #3a3a44;
+
+        --cell-button-active-border: 1px solid #6b6b7b;
+        --cell-button-active-color: #f9fafb;
+        --cell-button-active-background: #26262d;
+    }
+
+    cell-link {
+        --cell-link-color: #60a5fa;
+        --cell-link-decoration: underline;
+
+        --cell-link-hover-color: #93c5fd;
+        --cell-link-hover-decoration: underline;
+    }
+
     nine-table-sheet {
         --sheet-bg: #25252b;
         --sheet-nodata-color: #9ca3af;

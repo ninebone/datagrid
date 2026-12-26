@@ -243,7 +243,6 @@ export class CellElement extends BasicCellElement {
 						this.#cell.classList.add("invalid");
 					}
 				} else if (v === "visible") {
-
 					if (this.cover) {
 						this.cover.style["display"] = result ? "" : "none";
 					}

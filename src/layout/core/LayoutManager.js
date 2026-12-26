@@ -32,9 +32,8 @@ export class LayoutManager {
 
 
     #render = () => {
-
         const rawElements = Array.from(this.#host.children);
-        const rawTables = rawElements.filter(el => (el.tagName.toUpperCase() === 'TABLE') );
+        const rawTables = rawElements.filter(el => el.tagName.toUpperCase() === 'TABLE');
         const sheetCount = rawTables.length;
 
         rawTables.forEach($el => {
@@ -50,8 +49,9 @@ export class LayoutManager {
             return sheetTag + splitterTag;
         }).join('');
 
-        const customCssLink = (nine["nine-table"] && nine["nine-table"].cssFile)
-            ? `<link rel="stylesheet" href="${nine["nine-table"].cssFile}">`
+        const cssFile = nine["nine-table"]?.cssFile;
+        const customCssLink = cssFile
+            ? `<link id="ng-custom-css" rel="stylesheet" href="${cssFile}">`
             : '';
 
         this.#host.shadowRoot.innerHTML = `
@@ -59,12 +59,10 @@ export class LayoutManager {
                 ${baseCss}
             </style>
             ${customCssLink}
-            <style>
-                ${this.#host.provider.style.value}
-            </style>
+            <style id="ng-provider-style"></style>
             
             <nine-table-toolbar></nine-table-toolbar>
-
+    
             <nine-table-body>
                 <nine-table-summary></nine-table-summary>
                 <div class="ng-loading-bar"></div>
@@ -82,23 +80,33 @@ export class LayoutManager {
             <nine-table-menu></nine-table-menu>
         `;
 
-        this.#host.shadowRoot.querySelectorAll('nine-table-sheet').forEach(($sheet, idx) => {
-            $sheet.classList.add('active');
-            $sheet.generateTemplate(rawTables[idx], idx);
-        });
+        const initSheets = () => {
+            const $sheets = this.#host.shadowRoot.querySelectorAll('nine-table-sheet');
 
-        this.#host.shadowRoot.querySelectorAll('nine-table-sheet').forEach(($sheet) => {
+            $sheets.forEach(($sheet, idx) => {
+                if (idx === 0) $sheet.classList.add('active');
+                $sheet.generateTemplate(rawTables[idx], idx);
+            });
+
+            $sheets.forEach(($sheet) => {
+                setTimeout(() => {
+                    $sheet.generate();
+                    if (this.#isAutoHeight) this.#applyAutoHeight();
+                });
+            });
 
             setTimeout(() => {
-                $sheet.generate();
-                if (this.#isAutoHeight) this.#applyAutoHeight();
+                this.#host.data.clear();
             });
-        });
+        };
 
-
-        setTimeout(() => {
-            this.#host.data.clear();
-        });
+        const $link = this.#host.shadowRoot.querySelector('#ng-custom-css');
+        if ($link && !$link.sheet) {
+            $link.addEventListener('load', initSheets, { once: true });
+            $link.addEventListener('error', initSheets, { once: true });
+        } else {
+            initSheets();
+        }
     };
 
     #initEvent = () => {
@@ -121,7 +129,7 @@ export class LayoutManager {
                     if (currentHeight !== lastHeight) {
                         lastHeight = currentHeight;
                         if (this.#isAutoHeight) {
-                            this.#applyAutoHeight();
+                            //this.#applyAutoHeight();
                         }
                     }
                 }
@@ -129,16 +137,21 @@ export class LayoutManager {
         }).observe(this.#host);
     };
 
+    applyAutoHeight = () => {
+        if (!this.#isAutoHeight) return;
+        this.#applyAutoHeight();
+    }
     #applyAutoHeight = () => {
+
         this.#host.shadowRoot.querySelectorAll('nine-table-sheet').forEach(($sheet) => {
             if ($sheet.index === 0) {
+
                 const fixedHeight = ($sheet.querySelector("thead")?.offsetHeight || 0) +
                     ($sheet.querySelector("tfoot")?.offsetHeight || 0) +
                     ($sheet.querySelector("tbody.head")?.offsetHeight || 0);
                 const basicHeight = this.#host.offsetHeight - $sheet.offsetHeight + fixedHeight;
 
                 const h = Math.min($sheet.template.height * $sheet.view.count(), window.innerHeight * 0.8);
-
                 this.#host.style.height = basicHeight + (h) + "px";
             }
         });

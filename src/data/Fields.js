@@ -1,132 +1,276 @@
 import { trace } from "@nopeer";
 
 export class fields {
-	#host;
-	#fields = [];
+    #host;
+    #fields = [];
 
-	constructor(host) {
-		this.#host = host;
-		this.#init();
-	};
+    // 캐시
+    #fieldNames = [];
+    #fieldIndex = new Map();
+    #fieldTypes = new Map();
 
-	get() {
-		return this.#fields.map(f => f.name);
-	};
+    constructor(host) {
+        this.#host = host;
+        this.#init();
+    }
 
-	getFields() {
-		return this.#fields;
-	}
+    /**
+     * 필드 이름 목록 반환
+     * O(1)
+     *
+     * 주의: 반환된 배열은 외부에서 수정하지 않아야 함
+     */
+    get() {
+        return this.#fieldNames;
+    }
 
-	getType(fieldName) {
-		const found = this.#fields.find(f => f.name === fieldName);
-		return found ? found.type : 'string';
-	}
+    /**
+     * 필드 객체 목록 반환
+     */
+    getFields() {
+        return this.#fields;
+    }
 
-	add = (input) => {
-		const list = Array.isArray(input) ? input : [input];
-		for (const fName of list) {
-			if (fName && !this.#fields.some(f => f.name === fName)) {
-				this.#fields.push({ name: fName, type: 'string' });
-			}
-		}
-		//this.#adjust();
-	};
+    /**
+     * 필드 타입 조회
+     * 평균 O(1)
+     */
+    getType(fieldName) {
+        return this.#fieldTypes.get(fieldName) ?? 'string';
+    }
 
-	indexOf(v) {
-		return this.#fields.findIndex(f => f.name === v);
-	};
+    /**
+     * 필드 추가
+     */
+    add = (input) => {
+        const list = Array.isArray(input) ? input : [input];
 
-	includes(v) {
-		return this.#fields.some(f => f.name === v);
-	};
+        let changed = false;
 
-	#adjust = () => {
-		const map = new Map();
-		this.#fields.forEach(f => {
-			map.set(f.name, f.type);
-		});
+        for (const fName of list) {
+            if (!fName || this.#fieldIndex.has(fName)) {
+                continue;
+            }
 
-		this.#fields = Array.from(map, ([name, type]) => ({ name, type }));
+            const index = this.#fields.length;
 
-		this.#fields = this.#fields.filter(f => f.name !== "" && f.name !== "__ng");
+            this.#fields.push({
+                name: fName,
+                type: 'string'
+            });
 
-		this.#fields.sort((a, b) => { return (a.name.length < b.name.length) ? 1 : -1; });
-	};
+            // 추가 중복 검사에도 즉시 반영
+            this.#fieldIndex.set(fName, index);
+            this.#fieldTypes.set(fName, 'string');
 
-	#init = () => {
-		this.#fields = [];
+            changed = true;
+        }
 
-		const rawTables = Array.from(this.#host.querySelectorAll("table"));
+        if (changed) {
+            this.#refreshCache();
+        }
+    };
 
-		if (!rawTables || rawTables.length === 0) return;
+    /**
+     * 필드 인덱스 조회
+     * 평균 O(1)
+     */
+    indexOf(v) {
+        return this.#fieldIndex.get(v) ?? -1;
+    }
 
-		for (const tbl of rawTables) {
+    /**
+     * 필드 존재 여부
+     * 평균 O(1)
+     */
+    includes(v) {
+        return this.#fieldIndex.has(v);
+    }
 
-			tbl.querySelectorAll('[data-bind]').forEach((el) => {
-				const fieldName = el.dataset.bind;
-				const fieldType = el.getAttribute("data-type") || 'string';
+    /**
+     * 캐시 재생성
+     *
+     * 필드가 변경되었을 때만 호출
+     */
+    #refreshCache = () => {
+        const fields = this.#fields;
+        const length = fields.length;
 
-				if (fieldName) {
-					this.#fields.push({ name: fieldName, type: fieldType });
-				}
-			});
+        const names = new Array(length);
+        const indexes = new Map();
+        const types = new Map();
 
-			tbl.querySelectorAll('[cell-type="tree"]').forEach(($el) => {
-				const keyName = $el.getAttribute("key-name");
-				const parentKeyName = $el.getAttribute("parent-key-name");
+        for (let i = 0; i < length; i++) {
+            const field = fields[i];
 
-				if (keyName) this.#fields.push({ name: keyName, type: "string" });
-				if (parentKeyName) this.#fields.push({ name: parentKeyName, type: "string" });
-			});
+            names[i] = field.name;
+            indexes.set(field.name, i);
+            types.set(field.name, field.type);
+        }
 
-			const exprAttrs = [
-				"data-expr", "background-color", "color", "tooltip",
-				"visible", "readonly", "enable-button", "enable-check",
-				"class-expr", "icon-color", "icon-src"
-			];
+        this.#fieldNames = names;
+        this.#fieldIndex = indexes;
+        this.#fieldTypes = types;
+    };
 
-			exprAttrs.forEach(attr => {
-				tbl.querySelectorAll(`[${attr}]`).forEach((el) => {
-					let expr = el.getAttribute(attr) || "";
-					if (!expr) return;
+    /**
+     * 필드 중복 제거 및 정렬
+     */
+    #adjust = () => {
+        const map = new Map();
 
-					if (expr.indexOf("data.") < 0) {
-						const lastIndex = expr.search(/[(]/g);
+        for (const field of this.#fields) {
+            map.set(field.name, field.type);
+        }
 
-						if (lastIndex > 0) {
-							try {
-								expr = String(window[expr.substring(0, lastIndex).trim()]);
-							} catch (e) {
-								expr = "";
-							}
-						}
-					}
+        this.#fields = Array.from(
+            map,
+            ([name, type]) => ({ name, type })
+        );
 
-					expr.split("data.").forEach(v => {
+        this.#fields = this.#fields.filter(
+            f => f.name !== "" && f.name !== "__ng"
+        );
 
-						v = v.trim();
+        // 기존 정렬 기준 유지
+        this.#fields.sort((a, b) => {
+            return b.name.length - a.name.length;
+        });
 
-						if (!["", "provider."].includes(v) && !v.startsWith("provider.")) {
+        // 정렬 완료 후 캐시 생성
+        this.#refreshCache();
+    };
 
-							const lastIndex = v.search(/[^_A-Za-z0-9]/g);
-							let targetField = '';
+    /**
+     * HTML 테이블에서 필드 정보 추출
+     */
+    #init = () => {
+        this.#fields = [];
 
-							if (lastIndex >= 0) {
-								targetField = v.substring(0, lastIndex);
-							} else if (expr.startsWith("data.")) {
-								targetField = v.replace("data.", "");
-							}
+        const rawTables = Array.from(
+            this.#host.querySelectorAll("table")
+        );
 
-							if (targetField) {
-								this.#fields.push({ name: targetField, type: 'string' });
-							}
-						}
-					});
+        if (rawTables.length === 0) {
+            this.#refreshCache();
+            return;
+        }
 
-				});
-			});
-		}
+        for (const tbl of rawTables) {
 
-		this.#adjust();
-	};
-};
+            // data-bind
+            tbl.querySelectorAll('[data-bind]').forEach(el => {
+                const fieldName = el.dataset.bind;
+                const fieldType =
+                    el.getAttribute("data-type") || 'string';
+
+                if (fieldName) {
+                    this.#fields.push({
+                        name: fieldName,
+                        type: fieldType
+                    });
+                }
+            });
+
+            // tree
+            tbl.querySelectorAll('[cell-type="tree"]').forEach(el => {
+                const keyName = el.getAttribute("key-name");
+                const parentKeyName =
+                    el.getAttribute("parent-key-name");
+
+                if (keyName) {
+                    this.#fields.push({
+                        name: keyName,
+                        type: 'string'
+                    });
+                }
+
+                if (parentKeyName) {
+                    this.#fields.push({
+                        name: parentKeyName,
+                        type: 'string'
+                    });
+                }
+            });
+
+            // 표현식 속성
+            const exprAttrs = [
+                "data-expr",
+                "background-color",
+                "color",
+                "validator",
+                "tooltip",
+                "visible",
+                "readonly",
+                "enable",
+                "class-expr",
+                "icon-color",
+                "icon-src"
+            ];
+
+            for (const attr of exprAttrs) {
+                tbl.querySelectorAll(`[${attr}]`).forEach(el => {
+                    let expr = el.getAttribute(attr) || "";
+
+                    if (!expr) return;
+
+                    if (expr.indexOf("data.") < 0) {
+                        const lastIndex = expr.search(/[(]/g);
+
+                        if (lastIndex > 0) {
+                            try {
+                                expr = String(
+                                    window[
+                                        expr.substring(
+                                            0,
+                                            lastIndex
+                                        ).trim()
+                                    ]
+                                );
+                            } catch (e) {
+                                expr = "";
+                            }
+                        }
+                    }
+
+                    expr.split("data.").forEach(v => {
+                        v = v.trim();
+
+                        if (
+                            ["", "provider."].includes(v) ||
+                            v.startsWith("provider.")
+                        ) {
+                            return;
+                        }
+
+                        const lastIndex =
+                            v.search(/[^_A-Za-z0-9]/g);
+
+                        let targetField = '';
+
+                        if (lastIndex >= 0) {
+                            targetField = v.substring(
+                                0,
+                                lastIndex
+                            );
+                        } else if (expr.startsWith("data.")) {
+                            targetField = v.replace(
+                                "data.",
+                                ""
+                            );
+                        }
+
+                        if (targetField) {
+                            this.#fields.push({
+                                name: targetField,
+                                type: 'string'
+                            });
+                        }
+                    });
+                });
+            }
+        }
+
+        this.#adjust();
+    };
+}

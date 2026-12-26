@@ -74,6 +74,7 @@ export class NineTableSheet extends HTMLElement {
     get index() { return this.#index; }
     get colResizer() { return this.#colResizer; }
     get filtering() { return this.#filtering; }
+    get sorting() { return this.#sorting; }
     get grouping() { return this.#grouping; }
     get treeManager() { return this.#treeManager; }
     get colMover() { return this.#colMover; }
@@ -196,7 +197,9 @@ export class NineTableSheet extends HTMLElement {
             this.autoFit(true);
         }
 
-        this.#rowManager.refresh(true);
+        //setTimeout(() => {
+            this.#rowManager.refresh(true);
+        //});
     };
 
     autoFit = (enable = true) => {

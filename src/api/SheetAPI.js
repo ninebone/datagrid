@@ -280,9 +280,9 @@ export class SheetAPI {
         remove: (index) => {
 
             const currentJson = this.#sheet.view.get(index);
-            const rowid = currentJson.m._[NINE_TABLE.META.INDEX.ROWID];
-
-            this.#host.data.remove(rowid);
+            if (currentJson) {
+                this.#host.data.remove(currentJson.m._[NINE_TABLE.META.INDEX.ROWID]);
+            }
         },
     };
 }

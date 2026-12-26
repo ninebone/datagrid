@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@ninebone/core": "^0.0.7",
-    "@ninebone/datagrid": "^0.5.15",
+    "@ninebone/datagrid": "^0.5.17",
     "@ninebone/ux": "^1.0.348",
     "exceljs": "^4.4.0",
     "html2canvas": "^1.4.1",

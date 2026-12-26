@@ -13,6 +13,7 @@ import "./cell/cell-combo.js";
 import "./cell/cell-renderer.js";
 import "./cell/cell-renderer-thead.js";
 import "./cell/cell-button.js";
+import "./cell/cell-link.js";
 import "./cell/cell-row-indicator.js";
 import "./cell/cell-tree.js";
 import "./cell/cell-tree-thead.js";

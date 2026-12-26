@@ -117,18 +117,21 @@ export class Sorting {
 	}
 
 	#applySorting($cell) {
-
 		this.#sheet.view.setSorting(this.#columns);
 		this.#syncHeaderUI();
-		this.#sheet.grouping.expand();
-		this.#sheet.invalidate();
+		this.#sheet.grouping?.expand?.();
+
+		requestAnimationFrame(() => {
+			this.#sheet.invalidate();
+		});
+
+		if (!$cell) return;
 
 		requestAnimationFrame(() => {
 			const cells = this.#sheet.querySelectorAll('tbody.body th, tbody.body td');
 
 			cells.forEach($td => {
 				$td.classList.remove('sorting-anim-asc', 'sorting-anim-desc', 'sorting-anim-none');
-
 				if ($cell.classList.contains('asc')) {
 					$td.classList.add('sorting-anim-asc');
 				} else if ($cell.classList.contains('desc')) {
@@ -171,6 +174,120 @@ export class Sorting {
 			}
 		});
 	}
+
+	// 기존 #resolveColumnMeta 헬퍼 (헤더 더블클릭과 apply() 공용)
+	#findColumnMeta(colName) {
+		const table = this.#sheet.source?.table;
+		if (!table || !colName) return {};
+
+		const $tbodyTrs = Array.from(table.querySelectorAll('tbody tr:not([group-by])'));
+		for (const tr of $tbodyTrs) {
+			const $td =
+				tr.querySelector(`[data-bind="${colName}"]`) ||
+				tr.querySelector(`[data-expr="${colName}"]`);
+			if (!$td) continue;
+
+			const colIndex = $td.dataset.col;
+			const subRowIndex = tr.dataset.subrow || String(tr.sectionRowIndex);
+			/**
+			const colType = this.#host.data?.getColumnType
+				? this.#host.data.getColumnType(colName)
+				: 'string';
+			const exprVal = colType !== 'number' && $td.dataset.expr ? $td.dataset.expr : null; */
+			const exprVal = $td.dataset.expr ? $td.dataset.expr : null;
+
+			return { colIndex, subRowIndex, exprVal };
+		}
+
+		return { colIndex: undefined, subRowIndex: undefined, exprVal: null };
+	}
+
+	#normalizeDir(dir) {
+		if (dir === true || dir === 'asc' || dir === 'ASC') return true;
+		if (dir === false || dir === 'desc' || dir === 'DESC') return false;
+		return null; // null / undefined / '' -> 해제
+	}
+
+	/**
+	 * 외부 호출용 정렬 API
+	 * - apply('AGE', 'desc')
+	 * - apply('AGE', true)
+	 * - apply('AGE', null) // 해당 컬럼 정렬 해제
+	 * - apply([{ col: 'STATUS', dir: 'asc' }, { col: 'AGE', dir: 'desc' }])
+	 */
+	apply = (arg1, arg2 = 'asc', options = {}) => {
+		const { append = false } = options;
+
+		// 1. 배열 형태 멀티 정렬
+		if (Array.isArray(arg1)) {
+			const nextRules = [];
+			for (const item of arg1) {
+				if (!item) continue;
+				const colName = item.col || item.colName || item.colname || item.field;
+				if (!colName) continue;
+
+				const asc = this.#normalizeDir(item.dir ?? item.asc ?? 'asc');
+				if (asc === null) continue;
+
+				const { colIndex, subRowIndex, exprVal } = this.#findColumnMeta(colName);
+				nextRules.push({
+					colIndex,
+					subRowIndex,
+					colname: colName,
+					colName,
+					expr: exprVal,
+					asc,
+					'expr-func': exprVal ? (record, idx) => this.#host.exprEngine(exprVal, record, idx) : null
+				});
+			}
+
+			this.#columns = nextRules;
+			this.#applySorting(null);
+			return;
+		}
+
+		// 2. 단일 컬럼 정렬
+		const colName = arg1;
+		if (!colName) {
+			this.restore();
+			return;
+		}
+
+		const asc = this.#normalizeDir(arg2);
+		if (!append) {
+			this.#columns = [];
+		}
+
+		if (asc === null) {
+			this.#columns = this.#columns.filter(m => m.colName !== colName);
+			this.#applySorting(null);
+			return;
+		}
+
+		const { colIndex, subRowIndex, exprVal } = this.#findColumnMeta(colName);
+		const existingIdx = this.#columns.findIndex(m => m.colName === colName);
+		const ruleData = {
+			colIndex,
+			subRowIndex,
+			colname: colName,
+			colName,
+			expr: exprVal,
+			asc,
+			'expr-func': exprVal ? (record, idx) => this.#host.exprEngine(exprVal, record, idx) : null
+		};
+
+		if (existingIdx >= 0) {
+			this.#columns[existingIdx] = ruleData;
+		} else {
+			this.#columns.push(ruleData);
+		}
+
+		this.#applySorting(null);
+	};
+
+	clear = () => {
+		this.restore();
+	};
 
 	restore() {
 		this.#columns = [];

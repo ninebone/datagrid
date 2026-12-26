@@ -1,0 +1,36 @@
+cell-link {
+    --cell-link-color: #2563eb;
+    --cell-link-decoration: underline;
+
+    --cell-link-hover-color: #1d4ed8;
+    --cell-link-hover-decoration: underline;
+
+    display: flex;
+    align-content: center;
+    align-items: center;
+
+    a {
+        display: inline-block;
+        color: var(--cell-link-color);
+        text-decoration: var(--cell-link-decoration);
+        text-underline-offset: 2px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        overflow: hidden;
+        cursor: pointer;
+        * {
+            cursor: pointer;
+        }
+    }
+
+    a:hover {
+        color: var(--cell-link-hover-color);
+        text-decoration: var(--cell-link-hover-decoration);
+    }
+
+    a[aria-disabled="true"] {
+        opacity: 0.45;
+        pointer-events: none;
+        text-decoration: none;
+    }
+}
