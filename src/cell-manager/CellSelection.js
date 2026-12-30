@@ -6,6 +6,11 @@ export class CellSelection {
 	#range = { startRow: -1, startCol: -1, endRow: -1, endCol: -1 };
 	#suppressColsCache = null;
 
+	// 이전에 selected 클래스가 붙은 요소만 추적하여 O(선택된 셀 수)로 해제
+	#selectedEls = new Set();
+	#focusTr = null;
+	#focusTd = null;
+
 	constructor(sheet) {
 		this.#sheet = sheet;
 		this.#host = sheet.getRootNode().host;
@@ -17,21 +22,34 @@ export class CellSelection {
 		return this.#range;
 	}
 
+	#getContainers() {
+		return [
+			this.#sheet.elements?.left?.tbody?.body,
+			this.#sheet.elements?.body?.tbody?.body,
+			this.#sheet.elements?.right?.tbody?.body
+		].filter(Boolean);
+	}
+
 	#getMatrixRow(tr) {
-		if (!tr) return { dataRow: -1, subRowIndex: -1, matrixRow: -1 };
-
+		if (!tr) return { dataRow: -1, matrixRow: -1 };
 		const dataRow = parseInt(tr.dataset.index, 10);
-		if (isNaN(dataRow)) return { dataRow: -1, subRowIndex: -1, matrixRow: -1 };
-
-		const tbody = tr.closest('tbody');
-		const trs = Array.from(tbody.querySelectorAll('tr'));
-
-		const sameGroupTrs = trs.filter(t => parseInt(t.dataset.index, 10) === dataRow);
-		const subRowIndex = sameGroupTrs.indexOf(tr);
-
+		if (isNaN(dataRow)) return { dataRow: -1, matrixRow: -1 };
 		const matrixRow = parseInt(tr.dataset.matrixRow, 10);
+		return { dataRow, matrixRow: isNaN(matrixRow) ? -1 : matrixRow };
+	}
 
-		return { dataRow, subRowIndex, matrixRow };
+	// col[data-col] display 상태를 1회만 읽어 Set으로 반환 (16,000회 querySelector -> 1회)
+	#getVisibleColSet() {
+		const visibleCols = new Set();
+		const cols = this.#sheet.querySelectorAll('colgroup col[data-col]');
+		for (let i = 0; i < cols.length; i++) {
+			const colEl = cols[i];
+			if (colEl.style.display !== 'none') {
+				const col = parseInt(colEl.dataset.col, 10);
+				if (!isNaN(col)) visibleCols.add(col);
+			}
+		}
+		return visibleCols;
 	}
 
 	#getSuppressCols() {
@@ -39,19 +57,24 @@ export class CellSelection {
 
 		const templateLen = this.#sheet.template?.length || 1;
 		const cols = [];
+		const seen = new Set();
 
-		this.#sheet.querySelectorAll('tbody tr td[suppress], tbody tr th[suppress]').forEach(cell => {
+		const cells = this.#sheet.querySelectorAll('tbody tr td[suppress], tbody tr th[suppress]');
+		for (let i = 0; i < cells.length; i++) {
+			const cell = cells[i];
 			const col = parseInt(cell.dataset.col, 10);
 			const level = parseInt(cell.getAttribute('suppress'), 10);
 			const tr = cell.closest('tr');
-			if (!tr || tr.hasAttribute('group-by')) return;
+			if (!tr || tr.hasAttribute('group-by')) continue;
 
 			const absMatrixRow = parseInt(tr.dataset.matrixRow ?? 0, 10);
-			if (isNaN(col) || isNaN(level) || isNaN(absMatrixRow)) return;
+			if (isNaN(col) || isNaN(level) || isNaN(absMatrixRow)) continue;
 
 			const subRow = absMatrixRow % templateLen;
+			const key = `${col}:${subRow}`;
 
-			if (!cols.some(s => s.col === col && s.subRow === subRow)) {
+			if (!seen.has(key)) {
+				seen.add(key);
 				cols.push({
 					col,
 					level,
@@ -60,7 +83,7 @@ export class CellSelection {
 					subRow
 				});
 			}
-		});
+		}
 
 		cols.sort((a, b) => a.level - b.level);
 		this.#suppressColsCache = cols;
@@ -82,11 +105,12 @@ export class CellSelection {
 		const templateLen = this.#sheet.template?.length || 1;
 		const isWrappedItem = this.#sheet.isGroupBy || this.#sheet.isTree;
 
+
 		const getDataRecord = (dataRow) => {
 			const item = viewRecords[dataRow];
 			if (!item) return null;
 			if (isWrappedItem) {
-				if (item.type === 'group') return null; // 그룹 행 경계에서는 병합 중단
+				if (item.type === 'group') return null;
 				return item.record || null;
 			}
 			return item;
@@ -98,7 +122,7 @@ export class CellSelection {
 				return host.exprEngine?.evaluate(colInfo.expr, record, dataRow, null);
 			}
 			if (Array.isArray(record.v)) {
-				const idx = host.fields?.get?.()?.indexOf(colInfo.bind) ?? -1;
+				const idx = this.#host.fields.indexOf(colInfo.bind);
 				return idx >= 0 ? record.v[idx] : record[colInfo.bind];
 			}
 			return record[colInfo.bind];
@@ -109,7 +133,8 @@ export class CellSelection {
 			const recB = getDataRecord(rowB);
 			if (!recA || !recB) return false;
 
-			for (const s of suppressCols) {
+			for (let i = 0; i < suppressCols.length; i++) {
+				const s = suppressCols[i];
 				if (s.subRow !== targetSubRow) continue;
 				if (s.level > targetLevel) break;
 				if (getVal(recA, rowA, s) != getVal(recB, rowB, s)) return false;
@@ -120,13 +145,13 @@ export class CellSelection {
 		let nextR1 = r1;
 		let nextR2 = r2;
 
-		for (const s of suppressCols) {
+		for (let i = 0; i < suppressCols.length; i++) {
+			const s = suppressCols[i];
 			if (s.col < c1 || s.col > c2) continue;
 
 			const firstDataRow = Math.floor(nextR1 / templateLen);
 			const lastDataRow = Math.floor(nextR2 / templateLen);
 
-			// 선택된 행 범위(nextR1 ~ nextR2) 안에 이 suppress 셀의 subRow가 실제로 포함되는지 확인
 			let hitsSubRow = false;
 			for (let d = firstDataRow; d <= lastDataRow; d++) {
 				const targetRow = (d * templateLen) + s.subRow;
@@ -140,12 +165,10 @@ export class CellSelection {
 			let startDataRow = firstDataRow;
 			let endDataRow = lastDataRow;
 
-			// 위로 확장 (가상 스크롤 밖 데이터까지 탐색)
 			while (startDataRow > 0 && isSameGroup(startDataRow, startDataRow - 1, s.level, s.subRow)) {
 				startDataRow--;
 			}
 
-			// 아래로 확장 (가상 스크롤 밖 데이터까지 탐색)
 			while (endDataRow < totalDataCount - 1 && isSameGroup(endDataRow, endDataRow + 1, s.level, s.subRow)) {
 				endDataRow++;
 			}
@@ -158,18 +181,24 @@ export class CellSelection {
 	}
 
 	setFocus(matrixRow, col) {
-		this.#sheet.querySelectorAll(`tr.selected-start`).forEach($tr => {
-			$tr.classList.remove("selected-start");
-			$tr.querySelectorAll(`td.selected-start`).forEach($td => {
-				$td.classList.remove("selected-start");
-			});
-		});
+		if (this.#focusTr) {
+			this.#focusTr.classList.remove("selected-start");
+			this.#focusTr = null;
+		}
+		if (this.#focusTd) {
+			this.#focusTd.classList.remove("selected-start");
+			this.#focusTd = null;
+		}
 
 		const $td = this.#sheet.querySelector(`.ng-sheet-body-content tr[data-matrix-row="${matrixRow}"] td[data-col="${col}"]`);
 		if (!$td) return;
 
+		const $tr = $td.closest('tr');
 		$td.classList.add("selected-start");
-		$td.closest('tr')?.classList.add("selected-start");
+		$tr?.classList.add("selected-start");
+
+		this.#focusTd = $td;
+		this.#focusTr = $tr;
 	}
 
 	setRange(startRow, startCol, endRow, endCol) {
@@ -183,7 +212,21 @@ export class CellSelection {
 			c2 = 10;
 		}
 
-		const containers = this.#sheet.querySelectorAll('.ng-container-left, .ng-container-body, .ng-container-right');
+		const tbodies = this.#getContainers();
+		const visibleCols = this.#getVisibleColSet();
+
+		// 보이는 행 목록을 한 번만 수집
+		const rowEntries = [];
+		for (let b = 0; b < tbodies.length; b++) {
+			const trs = tbodies[b].trs || tbodies[b].rows;
+			for (let i = 0; i < trs.length; i++) {
+				const tr = trs[i];
+				if (tr.classList.contains("hidden")) continue;
+				const matrixRow = parseInt(tr.dataset.matrixRow, 10);
+				if (isNaN(matrixRow) || matrixRow < 0) continue;
+				rowEntries.push({ tr, matrixRow });
+			}
+		}
 
 		let expanded = true;
 		let loopCount = 0;
@@ -199,46 +242,40 @@ export class CellSelection {
 				expanded = true;
 			}
 
-			containers.forEach(container => {
-				const visibleTrs = Array.from(container.querySelectorAll('tbody tr')).filter(tr => {
-					return tr.style.display !== 'none';
-				});
+			for (let r = 0; r < rowEntries.length; r++) {
+				const { tr, matrixRow } = rowEntries[r];
+				// 행 범위보다 훨씬 아래에 있는 행은 건너뜀 (단, rowSpan이 위쪽에서 내려올 수 있으므로 matrixRow > r2만 스킵)
+				if (matrixRow > r2) continue;
 
-				visibleTrs.forEach(tr => {
-					const { matrixRow } = this.#getMatrixRow(tr);
-					if (matrixRow < 0) return;
+				const cells = tr.cells;
+				for (let c = 0; c < cells.length; c++) {
+					const cell = cells[c];
+					if (cell.style.display === 'none') continue;
 
-					tr.querySelectorAll('td, th').forEach(cell => {
-						if (cell.style.display === 'none') return;
+					const col = parseInt(cell.dataset.col, 10);
+					if (isNaN(col)) continue;
+					if (visibleCols.size > 0 && !visibleCols.has(col)) continue;
 
-						const col = parseInt(cell.dataset.col, 10);
-						if (isNaN(col)) return;
+					const rowSpan = cell.hasAttribute('suppress') ? 1 : (cell.rowSpan || 1);
+					const colSpan = cell.colSpan || 1;
 
-						const colEl = this.#sheet.querySelector(`col[data-col="${col}"]`);
-						if (colEl && colEl.style.display !== 'none') {
-							const rowSpan = cell.hasAttribute('suppress') ? 1 : parseInt(cell.rowSpan || 1, 10);
-							const colSpan = parseInt(cell.colSpan || 1, 10);
+					const cellEndRow = matrixRow + rowSpan - 1;
+					if (cellEndRow < r1) continue;
 
-							const cellEndRow = matrixRow + rowSpan - 1;
-							const cellEndCol = col + colSpan - 1;
+					const cellEndCol = col + colSpan - 1;
+					if (cellEndCol < c1 || col > c2) continue;
 
-							const isIntersecting = cellEndRow >= r1 && matrixRow <= r2 && cellEndCol >= c1 && col <= c2;
+					const nsR = Math.min(r1, matrixRow);
+					const neR = Math.max(r2, cellEndRow);
+					const nsC = Math.min(c1, col);
+					const neC = Math.max(c2, cellEndCol);
 
-							if (isIntersecting) {
-								const nsR = Math.min(r1, matrixRow);
-								const neR = Math.max(r2, cellEndRow);
-								const nsC = Math.min(c1, col);
-								const neC = Math.max(c2, cellEndCol);
-
-								if (nsR !== r1 || neR !== r2 || nsC !== c1 || neC !== c2) {
-									r1 = nsR; r2 = neR; c1 = nsC; c2 = neC;
-									expanded = true;
-								}
-							}
-						}
-					});
-				});
-			});
+					if (nsR !== r1 || neR !== r2 || nsC !== c1 || neC !== c2) {
+						r1 = nsR; r2 = neR; c1 = nsC; c2 = neC;
+						expanded = true;
+					}
+				}
+			}
 		}
 
 		const sanitize = (val) => (!Number.isFinite(val) ? -1 : val);
@@ -253,9 +290,18 @@ export class CellSelection {
 		this.render();
 	}
 
+	#clearSelectedClasses() {
+		if (this.#selectedEls.size === 0) return;
+		for (const el of this.#selectedEls) {
+			el.classList.remove('selected', 'selected-top', 'selected-bottom', 'selected-left', 'selected-right');
+		}
+		this.#selectedEls.clear();
+	}
+
 	clear = () => {
 		this.#range = { startRow: -1, startCol: -1, endRow: -1, endCol: -1 };
 		this.#suppressColsCache = null;
+		this.#clearSelectedClasses();
 	};
 
 	get minRow() {
@@ -278,61 +324,54 @@ export class CellSelection {
 	render = () => {
 		const { startRow, startCol, endRow, endCol } = this.#range;
 
-		const containers = this.#sheet.querySelectorAll(
-			'.ng-container-left, .ng-container-body, .ng-container-right'
-		);
-
-		containers.forEach(container => {
-			container.querySelectorAll('.selected, .selected-top, .selected-bottom, .selected-left, .selected-right, .selected-start').forEach(el => {
-				el.classList.remove('selected', 'selected-top', 'selected-bottom', 'selected-left', 'selected-right', 'selected-start');
-			});
-
-			container.querySelectorAll('tr.selected-start').forEach(tr => {
-				tr.classList.remove('selected-start');
-			});
-		});
+		this.#clearSelectedClasses();
 
 		if (startRow < 0 || startCol < 0) return;
 
-		containers.forEach((container) => {
-			const visibleTrs = Array.from(container.querySelectorAll('tbody tr')).filter(tr => {
-				return tr.style.display !== 'none';
-			});
+		const tbodies = this.#getContainers();
 
-			visibleTrs.forEach(tr => {
-				const { matrixRow } = this.#getMatrixRow(tr);
-				if (matrixRow < 0) return;
+		for (let b = 0; b < tbodies.length; b++) {
+			const trs = tbodies[b].trs || tbodies[b].rows;
+
+			for (let r = 0; r < trs.length; r++) {
+				const tr = trs[r];
+				if (tr.classList.contains("hidden")) continue;
+
+				const matrixRow = parseInt(tr.dataset.matrixRow, 10);
+				if (isNaN(matrixRow) || matrixRow < 0) continue;
+				if (matrixRow > endRow) continue;
 
 				if (matrixRow >= startRow && matrixRow <= endRow) {
-					container.querySelectorAll(`tbody tr[data-index="${tr.dataset.index}"]`).forEach(tr => {
-						tr.classList.add('selected');
-					});
+					tr.classList.add('selected');
+					this.#selectedEls.add(tr);
 				}
 
-				tr.querySelectorAll('td, th').forEach(cell => {
-					if (cell.style.display === 'none') return;
+				const cells = tr.cells;
+				for (let c = 0; c < cells.length; c++) {
+					const cell = cells[c];
+					if (cell.style.display === 'none') continue;
 
 					const col = parseInt(cell.dataset.col, 10);
-					if (isNaN(col)) return;
+					if (isNaN(col)) continue;
 
-					const rowSpan = parseInt(cell.rowSpan || 1, 10);
-					const colSpan = parseInt(cell.colSpan || 1, 10);
-
+					const rowSpan = cell.rowSpan || 1;
 					const cellEndRow = matrixRow + rowSpan - 1;
-					const cellEndCol = col + colSpan - 1;
+					if (cellEndRow < startRow) continue;
 
-					const isSelected = cellEndRow >= startRow && matrixRow <= endRow && cellEndCol >= startCol && col <= endCol;
-					if (!isSelected) return;
+					const colSpan = cell.colSpan || 1;
+					const cellEndCol = col + colSpan - 1;
+					if (cellEndCol < startCol || col > endCol) continue;
 
 					cell.classList.add('selected');
-
 					if (matrixRow <= startRow) cell.classList.add('selected-top');
 					if (cellEndRow >= endRow) cell.classList.add('selected-bottom');
 					if (col <= startCol) cell.classList.add('selected-left');
 					if (cellEndCol >= endCol) cell.classList.add('selected-right');
-				});
-			});
-		});
+
+					this.#selectedEls.add(cell);
+				}
+			}
+		}
 	}
 
 	#lastMatrixRow;
@@ -344,24 +383,11 @@ export class CellSelection {
 		const root = this.#sheet.getRootNode();
 		if (root && typeof root.elementsFromPoint === 'function') {
 			const elements = root.elementsFromPoint(clientX, clientY);
-			for (const el of elements) {
-				const c = el.closest('td, th');
+			for (let i = 0; i < elements.length; i++) {
+				const c = elements[i].closest('td, th');
 				if (c && this.#sheet.contains(c) && c.dataset.row !== undefined) {
 					return c;
 				}
-			}
-		}
-
-		const allCells = this.#sheet.querySelectorAll('.ng-sheet-body-content tbody tr td, .ng-sheet-body-content tbody tr:not(.nodata) th');
-		for (const c of allCells) {
-			const rect = c.getBoundingClientRect();
-			if (
-				clientX >= rect.left &&
-				clientX <= rect.right &&
-				clientY >= rect.top &&
-				clientY <= rect.bottom
-			) {
-				return c;
 			}
 		}
 		return null;
@@ -387,6 +413,8 @@ export class CellSelection {
 
 	#onMouseUp = () => {
 		document.removeEventListener('mousemove', this.#onMouseMove);
+		this.#sheet.style.userSelect = '';
+		this.#sheet.style.webkitUserSelect = '';
 	};
 
 	#initEvents() {

@@ -136,7 +136,7 @@ export class SheetAPI {
         },
         measureAutoFitColumnWidth: (cell, tbodyCell) => {
 
-            const fieldIdx = this.#host.fields.get().indexOf(tbodyCell.dataset.bind);
+            const fieldIdx = this.#host.fields.indexOf(tbodyCell.dataset.bind);
             const computedStyle = window.getComputedStyle(tbodyCell);
             const font = computedStyle.font || '12px sans-serif';
             let maxTextWidth = 32;
@@ -180,6 +180,25 @@ export class SheetAPI {
         at: () => {
             if (this.#sheet.selection.minRow < 0) return -1;
             return Math.floor(this.#sheet.selection.minRow / this.#sheet.template.length);
+        },
+        getIndices: (colnm, v) => {
+            const data = this.#sheet.view.getArray();
+            const colIndex = this.#host.fields.indexOf(colnm);
+
+            if (colIndex < 0) return [];
+
+            const num = Number(v);
+            const val = (typeof v === "number" && !Number.isNaN(num)) ? num : v;
+
+            const rows = [];
+            for (let i = 0; i < data.length; i++) {
+                const arr = data[i].v || data[i].record.v;
+                if (arr[colIndex] === val) {
+                    rows.push(i);
+                }
+            }
+
+            return rows;
         },
         focus: async (index, callback) => {
             // 1. 화면에 안 보이면 moveTo 완료를
@@ -246,8 +265,8 @@ export class SheetAPI {
 
             return isVisible;
         },
-        add: (dataSource, updateState) => {
-            return this.#host.data.add(dataSource, updateState);
+        add: (dataSource, updateState = true, invalidate = true, options = {}) => {
+            return this.#host.data.add(dataSource, updateState, invalidate, options);
         },
         moveTo: (index, callback) => {
             if (this.#sheet.row.isVisible(index)) {
@@ -265,24 +284,54 @@ export class SheetAPI {
         insert: (index, dataSource, updateState = true) => {
 
             const currentJson = this.#sheet.view.get(index);
-            const rowid = currentJson.m._[NINE_TABLE.META.INDEX.ROWID];
+            const rowId = currentJson.m._[NINE_TABLE.META.INDEX.ROWID];
 
-            const toRowid = this.#host.data.insert(rowid, dataSource, updateState);
+            const toRowId = this.#host.data.insert(rowId, dataSource, updateState);
             const records = this.#sheet.view.getArray();
 
-            const targetIndex = records.findIndex(record => {
+            return records.findIndex(record => {
                 if (!record || !record.m || !record.m._) return false;
-                return record.m._[NINE_TABLE.META.INDEX.ROWID] === toRowid; // 타입 차이 방지를 위해 == 사용
+                return record.m._[NINE_TABLE.META.INDEX.ROWID] === toRowId; // 타입 차이 방지를 위해 == 사용
             });
-
-            return targetIndex;
         },
         remove: (index) => {
+            const viewRows = this.#sheet.view.getArray();
+            const indices = Array.isArray(index) ? index : [index];
+            const rowIds = [];
 
-            const currentJson = this.#sheet.view.get(index);
-            if (currentJson) {
-                this.#host.data.remove(currentJson.m._[NINE_TABLE.META.INDEX.ROWID]);
+            for (let i = 0; i < indices.length; i++) {
+
+                rowIds.push(viewRows[indices[i]].m._[NINE_TABLE.META.INDEX.ROWID]);
             }
+
+            this.#host.data.remove(rowIds);
+        },
+        copy: (index) => {
+            const rows = this.#sheet.view.getArray();
+            const indices = Array.isArray(index) ? index : [index];
+            const rowIds = [];
+
+            for (let i = 0; i < indices.length; i++) {
+                rowIds.push(rows[indices[i]].m._[NINE_TABLE.META.INDEX.ROWID]);
+            }
+
+            this.#host.data.copy(rowIds);
+        },
+        setValue: (index, colNm, value, updateState = true) => {
+            const viewRows = this.#sheet.view.getArray();
+            const record = viewRows[index];
+            if (!record) return;
+
+            const rowId = record.m._[NINE_TABLE.META.INDEX.ROWID];
+            this.#host.data.setValue(rowId, colNm, value, updateState);
+        },
+        update: (index, json, updateState = true) => {
+            const viewRows = this.#sheet.view.getArray();
+            const record = viewRows[index];
+            const rowId = record?.m._[NINE_TABLE.META.INDEX.ROWID];
+            if (rowId == null || !json || typeof json !== "object") return 0;
+
+            return this.#host.data.update([{ ...json, rowId }], updateState);
         },
     };
 }

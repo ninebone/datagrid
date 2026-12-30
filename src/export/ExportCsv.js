@@ -43,7 +43,7 @@ export class ExportCsv {
 
         const sheetHost = activeSheet.host || activeSheet.getRootNode()?.host || this.#host;
         const exprEngine = activeSheet.exprEngine || sheetHost?.exprEngine || new ExprEngine(sheetHost);
-        const fields = activeSheet.fields?.get?.() || sheetHost?.fields?.get?.() || [];
+        const fields = sheetHost.fields.get();
         const mode = options.excelMode || "expr";
         const dataSourceCache = new Map();
 

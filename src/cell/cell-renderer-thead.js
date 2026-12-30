@@ -18,7 +18,6 @@ class CellRendererThead extends TheadCellElement {
 	}
 
 	refresh = () => {
-
 		//super.refresh();
 
 		if (this.cell.getAttribute("html") === "true") {

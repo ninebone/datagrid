@@ -277,6 +277,14 @@ thead tr {
 } */
 
 
+tr {
+    display: table-row !important;
+}
+
+tr.hidden {
+    display: none !important;
+}
+
 
 
 

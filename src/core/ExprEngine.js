@@ -1,81 +1,51 @@
 import { trace } from "@nopeer";
+import {NINE_TABLE} from "@";
 
 export class ExprEngine {
     #host;
-    #fields;
     #exprCache = new Map();
     #allowDynamicExpr;
 
     constructor(host, { allowDynamicExpr = true } = {}) {
+
         this.#host = host;
-        this.#fields = host.fields.get();
         this.#allowDynamicExpr = allowDynamicExpr;
     }
 
-    #rewriteExpr(expr) {
-        if (!expr || !this.#fields.length) return expr;
+    evaluate(expr, rowItem, index = 0, isGroup = false) {
 
-        return expr.replace(/data\.([a-zA-Z_$][\w$]*)/g, (match, fieldName) => {
-            const idx = this.#fields.indexOf(fieldName);
-            return idx >= 0 ? `rowItem.v[${idx}]` : match;
-        });
-    }
-
-    #toRowObject(rowItem) {
-        const fields = this.#host?.fields?.get?.() || this.#fields || [];
-        const values = rowItem?.v;
-        if (!Array.isArray(values)) {
-            return rowItem && typeof rowItem === "object" ? { ...rowItem } : {};
-        }
-
-        const record = {};
-        for (let i = 0; i < fields.length; i++) {
-            const fieldName = fields[i];
-            if (fieldName) {
-                record[fieldName] = values[i];
-            }
-        }
-        return record;
-    }
-
-    precompile(expr, isGroup) {
-        if (!expr) return expr;
-        return isGroup ? expr : this.#rewriteExpr(expr);
-    }
-
-    evaluate(expr, rowItem, row = 0, isGroup = false) {
         if (expr === undefined || expr === null) return "";
 
         try {
-            const trimmedExpr = String(expr).trim();
-            const compiledExpr = isGroup ? trimmedExpr : this.#rewriteExpr(trimmedExpr);
-            const fields = this.#host?.fields?.get?.() || this.#fields || [];
+            //const trimmedExpr = String(expr).trim();
+            //const compiledExpr = isGroup ? trimmedExpr : this.#rewriteExpr(trimmedExpr);
 
             // 단순 필드명 직접 참조는 동적 실행 없이 처리
+            /**
             if (!isGroup && fields.includes(trimmedExpr)) {
-                const idx = fields.indexOf(trimmedExpr);
+                const idx = this.#host.fields.indexOf(trimmedExpr);
                 return rowItem?.v?.[idx] ?? "";
-            }
+            } */
 
             if (
-                compiledExpr.includes("provider.") ||
-                compiledExpr.includes("host.") ||
-                compiledExpr.includes("data.") ||
-                compiledExpr.includes("rowItem.v") ||
-                compiledExpr.includes("(")
+                expr.includes("provider.") ||
+                expr.includes("host.") ||
+                expr.includes("data.") ||
+                //rowItem.includes("rowItem.v") ||
+                expr.includes("(")
             ) {
                 if (!this.#allowDynamicExpr) {
                     return expr;
                 }
 
-                const cacheKey = `${isGroup ? "G" : "R"}:${compiledExpr}`;
+                const cacheKey = `${isGroup ? "G" : "R"}:${expr}`;
                 let evalFn = this.#exprCache.get(cacheKey);
 
                 if (isGroup) {
                     if (!evalFn) {
                         evalFn = new Function(
                             "childrenItems",
-                            "row",
+                            "index",
                             "host",
                             "fields",
                             `
@@ -102,39 +72,41 @@ export class ExprEngine {
 
                             const provider = host;
                             if (!data && !host) return "";
-                            return (${compiledExpr});
+                            return (${expr});
                             `
                         );
                         this.#exprCache.set(cacheKey, evalFn);
                     }
 
-                    return evalFn(rowItem, row, this.#host, fields);
+                    return evalFn(rowItem, index, this.#host, this.#host.fields.get());
                 }
 
                 if (!evalFn) {
                     evalFn = new Function(
-                        "rowData",
                         "rowItem",
-                        "row",
+                        "index",
                         "host",
                         `
-                        const data = rowData;
+
                         const provider = host;
+                        let data = rowItem;
+                        if (data && data.meta) data.meta.index = Number(index);
+
                         if (!data && !host) return "";
-                        return (${compiledExpr});
+                        return (${expr});
                         `
                     );
+
                     this.#exprCache.set(cacheKey, evalFn);
                 }
 
-                const rowData = this.#toRowObject(rowItem);
-                return evalFn(rowData, rowItem, row, this.#host);
+                return evalFn(rowItem, index, this.#host);
             }
 
-            return compiledExpr;
+            return expr;
         } catch (e) {
             if (String(expr).includes("getLabel")) {
-                console.trace("ExprEngine evaluation error:getLabel", e);
+                console.trace("ExprEngine evaluation error:getLabel", expr, e);
             }
             return expr;
         }

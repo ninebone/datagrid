@@ -36,6 +36,7 @@ cell-input, cell-input-number, cell-button, cell-input-color, cell-input-date, c
     inset: 0;
     padding: 2px 4px;
     display: flex;
+    align-items: center;
 
     input, button {
         height: 100%;

@@ -131,7 +131,6 @@ export class NineTableFilterPanel extends HTMLElement {
 
 		this.#updateTableStructure();
 
-		//this.classList.add("active");
 		this.classList.add("loading");
 
 		setTimeout(() => {
@@ -140,7 +139,7 @@ export class NineTableFilterPanel extends HTMLElement {
 
 				this.#loadVirtualFilterItems();
 
-				searchBox.focus({preventScroll: true});
+				searchBox.focus({ preventScroll: true });
 			} catch (error) {
 				trace.log(error);
 			} finally {
@@ -164,22 +163,31 @@ export class NineTableFilterPanel extends HTMLElement {
 	}
 
 	#loadVirtualFilterItems() {
-		const allRecords = this.#host.data.getArray();
+		const hostData = this.#host.data;
+		const allRecords = hostData.getArray();
+		const fields = this.#host.fields;
+		const exprEngine = this.#host.exprEngine;
 		const targetCols = this.#button?.columns || [];
-		const fields = this.#host.fields.get() || [];
 		const activeFilters = this.#sheet.filtering?.filters || {};
 		const isGrouped = targetCols.length >= 2;
 
+		const isExprKey = (key) =>
+			typeof key === "string" &&
+			(key.includes("data.") || key.includes("host.") || key.includes("provider."));
+
 		// 1. 현재 컬럼(들)의 필터 키 목록 추출
-		const currentFilterKeys = new Set(targetCols.map(col => col.expr || col.bind).filter(Boolean));
+		const currentFilterKeys = new Set(
+			targetCols.map(col => col.expr || col.bind).filter(Boolean)
+		);
 
 		// 2. 자기 자신(현재 컬럼)을 제외한 다른 컬럼들의 활성 필터 조건만 추출
-		const otherFilters = Object.entries(activeFilters).filter(([key]) => !currentFilterKeys.has(key));
+		const otherFilters = Object.entries(activeFilters).filter(
+			([key]) => !currentFilterKeys.has(key)
+		);
 
-		// 3. 다른 필터 조건들을 파싱하여 검증 규칙 생성
+		// 3. 다른 필터 조건 파싱
 		const filterRules = otherFilters.map(([targetKey, allowedValues]) => {
-			const isExpr = targetKey.includes("data.") || targetKey.includes("host.") || targetKey.includes("rowItem.v");
-
+			const isExpr = isExprKey(targetKey);
 			return {
 				targetKey,
 				isExpr,
@@ -188,7 +196,9 @@ export class NineTableFilterPanel extends HTMLElement {
 			};
 		});
 
-		// 4. 💡 자기 자신을 제외한 다른 필터 조건이 적용된 레코드들만 필터링
+		const needsFilterJson = !!exprEngine && filterRules.some(r => r.isExpr);
+
+		// 4. 다른 필터 조건이 적용된 레코드만 선별
 		const filteredRecords = [];
 		for (let i = 0; i < allRecords.length; i++) {
 			const record = allRecords[i];
@@ -196,12 +206,14 @@ export class NineTableFilterPanel extends HTMLElement {
 
 			let isPass = true;
 			if (filterRules.length > 0) {
+				const jsonRecord = needsFilterJson ? hostData.toJson(record) : null;
+
 				for (let j = 0; j < filterRules.length; j++) {
 					const { targetKey, isExpr, fieldIdx, allowedSet } = filterRules[j];
-					let val = undefined;
+					let val;
 
 					if (isExpr) {
-						val = this.#host.exprEngine.evaluate(targetKey, record, i);
+						val = exprEngine.evaluate(targetKey, jsonRecord, i);
 					} else if (fieldIdx >= 0 && record.v) {
 						val = record.v[fieldIdx];
 					}
@@ -219,41 +231,54 @@ export class NineTableFilterPanel extends HTMLElement {
 		}
 
 		let ds = [];
-
 		const colInfo = targetCols[0] || {};
 		const bindKey = colInfo.bind;
 		const exprKey = colInfo.expr;
 		const filterKey = bindKey || exprKey;
 		const activeSelectedSet = new Set(activeFilters[filterKey] || []);
 
+		const formatEmpty = (v) =>
+			v === "" || v === null || v === undefined
+				? '<span class="empty-value">(empty)</span>'
+				: v;
+
 		if (!isGrouped) {
-
-			const fieldIdx = bindKey ? fields.indexOf(bindKey) : -1;
-			const activeSelectedVals = activeFilters[filterKey] || [];
-
 			const uniqueMap = new Map();
+			const fieldIdx = bindKey ? fields.indexOf(bindKey) : -1;
+			const bindIsExpr = isExprKey(bindKey);
+
+			let lookupMap = null;
+			if (colInfo.dataSource && exprEngine) {
+				const lookupDs = exprEngine.evaluate(colInfo.dataSource);
+				if (Array.isArray(lookupDs)) {
+					lookupMap = new Map(
+						lookupDs.map(item => [String(item[colInfo.keyName]), item[colInfo.valueName]])
+					);
+				}
+			}
+
+			const needsItemJson = !!exprEngine && (!!exprKey || bindIsExpr);
+
 			for (let i = 0; i < filteredRecords.length; i++) {
 				const record = filteredRecords[i];
 				if (!record) continue;
 
-				let rawVal = undefined;
-				if (fieldIdx >= 0 && record.v) {
+				const jsonRecord = needsItemJson ? hostData.toJson(record) : null;
+
+				let rawVal;
+				if (bindIsExpr && exprEngine) {
+					rawVal = exprEngine.evaluate(bindKey, jsonRecord, i);
+				} else if (fieldIdx >= 0 && record.v) {
 					rawVal = record.v[fieldIdx];
-				}/** else if (bindKey && bindKey.includes("data.")) {
-					rawVal = this.#host.exprEngine.evaluate(bindKey, record, i);
-				} else if (exprKey) {
-					rawVal = this.#host.exprEngine.evaluate(exprKey, record, i);
-				} */
+				}
 
 				let displayVal = rawVal;
-				if (exprKey) {
-					displayVal = this.#host.exprEngine.evaluate(exprKey, record, i);
-				} else if (colInfo.dataSource) {
-					const ds = this.#host.exprEngine.evaluate(colInfo.dataSource);
-
-					const found = ds.find(item => String(item[colInfo.keyName]) === String(rawVal));
-					if (found) {
-						displayVal = found[colInfo.valueName];
+				if (exprKey && exprEngine) {
+					displayVal = exprEngine.evaluate(exprKey, jsonRecord, i);
+				} else if (lookupMap && rawVal !== undefined && rawVal !== null) {
+					const mapped = lookupMap.get(String(rawVal));
+					if (mapped !== undefined) {
+						displayVal = mapped;
 					}
 				}
 
@@ -268,63 +293,63 @@ export class NineTableFilterPanel extends HTMLElement {
 				const valB = b.v2;
 				if (valA === valB) return 0;
 
-				const isEmptyA = (valA === undefined || valA === null || valA === '');
-				const isEmptyB = (valB === undefined || valB === null || valB === '');
+				const isEmptyA = valA === undefined || valA === null || valA === "";
+				const isEmptyB = valB === undefined || valB === null || valB === "";
 
-				// 💡 빈값이 존재할 경우 무조건 위로 배치 (-1: A가 위, 1: B가 위)
 				if (isEmptyA && isEmptyB) return 0;
 				if (isEmptyA) return -1;
 				if (isEmptyB) return 1;
 
 				const numA = Number(valA);
 				const numB = Number(valB);
-				if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
+				if (!Number.isNaN(numA) && !Number.isNaN(numB)) return numA - numB;
 				return String(valA).localeCompare(String(valB));
 			});
 
-			//activeSelectedVals.sort((a, b) => { return a > b ? 1 : -1; });
-
-
-
 			ds = uniqueList.map(o => ({
 				DATA: o.v,
-				DATA2: (o.v2 === "" || o.v2 === null || o.v2 === undefined) ? '<span class="empty-value">(empty)</span>' : o.v2,
+				DATA2: formatEmpty(o.v2),
 				colnm: filterKey,
-				//CHK: activeSelectedVals.length === 0 || activeSelectedVals.nineBinarySearch(o.v || o.v2) >= 0 ? "Y" : "N",
-				CHK: activeSelectedSet.size === 0 || activeSelectedSet.has(o.v ?? o.v2) ? "Y" : "N"
+				CHK:
+					activeSelectedSet.size === 0 || activeSelectedSet.has(o.v ?? o.v2)
+						? "Y"
+						: "N"
 			}));
-
 		} else {
-			targetCols.forEach((colInfo) => {
-				const bindKey = colInfo.bind;
-				const exprKey = colInfo.expr;
+			for (let c = 0; c < targetCols.length; c++) {
+				const col = targetCols[c];
+				const bindKey = col.bind;
+				const exprKey = col.expr;
 				const filterKey = bindKey || exprKey;
+				const colSelectedSet = new Set(activeFilters[filterKey] || []);
 				const fieldIdx = bindKey ? fields.indexOf(bindKey) : -1;
-				const activeSelectedVals = activeFilters[filterKey] || [];
+				const bindIsExpr = isExprKey(bindKey);
+				const needsItemJson = !!exprEngine && (!!exprKey || bindIsExpr);
 
 				const uniqueMap = new Map();
 				for (let i = 0; i < filteredRecords.length; i++) {
 					const record = filteredRecords[i];
 					if (!record) continue;
 
-					let rawVal = undefined;
-					if (fieldIdx >= 0 && record.v) {
+					const jsonRecord = needsItemJson ? hostData.toJson(record) : null;
+
+					let rawVal;
+					if (bindIsExpr && exprEngine) {
+						rawVal = exprEngine.evaluate(bindKey, jsonRecord, i);
+					} else if (fieldIdx >= 0 && record.v) {
 						rawVal = record.v[fieldIdx];
-					} else if (bindKey && bindKey.includes("data.")) {
-						rawVal = this.#host.exprEngine.evaluate(bindKey, record, i);
-					} else if (exprKey) {
-						rawVal = this.#host.exprEngine.evaluate(exprKey, record, i);
+					} else if (exprKey && exprEngine) {
+						rawVal = exprEngine.evaluate(exprKey, jsonRecord, i);
 					}
 
-					let displayVal = rawVal;
-					if (exprKey) {
-						displayVal = this.#host.exprEngine.evaluate(exprKey, record, i);
-					}
+					const displayVal = exprKey && exprEngine
+						? exprEngine.evaluate(exprKey, jsonRecord, i)
+						: rawVal;
 
 					if (displayVal !== undefined && displayVal !== null && !uniqueMap.has(displayVal)) {
 						uniqueMap.set(displayVal, {
 							raw: rawVal,
-							display: (displayVal === "" || displayVal === null || displayVal === undefined) ? '<span class="empty-value">(empty)</span>' : displayVal
+							display: formatEmpty(displayVal)
 						});
 					}
 				}
@@ -334,11 +359,13 @@ export class NineTableFilterPanel extends HTMLElement {
 						DATA2: valObj.display,
 						DATA: valObj.raw,
 						colnm: filterKey,
-						//CHK: activeSelectedVals.length === 0 || activeSelectedVals.nineBinarySearch(valObj.raw) >= 0 ? "Y" : "N"
-						CHK: activeSelectedSet.size === 0 || activeSelectedSet.has(valObj.raw) ? "Y" : "N"
+						CHK:
+							colSelectedSet.size === 0 || colSelectedSet.has(valObj.raw)
+								? "Y"
+								: "N"
 					});
 				});
-			});
+			}
 		}
 
 		this.#nineTable.data.set(ds);
@@ -347,18 +374,17 @@ export class NineTableFilterPanel extends HTMLElement {
 		if (selectAllChk) {
 			selectAllChk.checked = ds.length > 0 && ds.every(item => item.CHK === "Y");
 		}
-	}
+	};
 
 	#onOk = () => {
 		this.#host.loading = true;
 
 		const filterRecords = this.#view.view.getArray();
-		const fields = this.#nineTable.fields.get();
 		const targetCols = this.#button?.columns || [];
 		const isGrouped = targetCols.length >= 2;
 
 		const checkedRecords = filterRecords.filter(record => {
-			const chk = record.v[fields.indexOf("CHK")];
+			const chk = record.v[this.#nineTable.fields.indexOf("CHK")];
 			return (chk === "Y" || chk === true);
 		});
 
@@ -368,7 +394,7 @@ export class NineTableFilterPanel extends HTMLElement {
 			const colInfo = targetCols[0];
 			if (colInfo) {
 				const filterKey = colInfo.expr || colInfo.bind;
-				const fieldIdx = colInfo.expr ? fields.indexOf("DATA2") : fields.indexOf("DATA");
+				const fieldIdx = colInfo.expr ? this.#nineTable.fields.indexOf("DATA2") : this.#nineTable.fields.indexOf("DATA");
 				const selectedVals = checkedRecords.map(r => r.v[fieldIdx]);
 
 				if (selectedVals.length > 0) {
@@ -378,10 +404,14 @@ export class NineTableFilterPanel extends HTMLElement {
 				}
 			}
 		} else {
+			const colnmIdx = this.#nineTable.fields.indexOf("colnm");
+			const dataIdx = this.#nineTable.fields.indexOf("DATA");
+
 			targetCols.forEach((colInfo) => {
 				const filterKey = colInfo.expr || colInfo.bind;
-				const fieldIdx = fields.indexOf(colInfo.bind);
-				const selectedVals = checkedRecords.map(r => r.v[fieldIdx]);
+				const selectedVals = checkedRecords
+					.filter(r => r.v[colnmIdx] === filterKey)
+					.map(r => r.v[dataIdx]);
 
 				if (selectedVals.length > 0) {
 					filterParams[filterKey] = [...new Set(selectedVals)];
@@ -443,14 +473,13 @@ export class NineTableFilterPanel extends HTMLElement {
 		} else {
 
 			const rawRecords = this.#nineTable.data.getArray();
-			const fields = this.#nineTable.fields.get();
 			const targetCols = this.#button.columns;
 			const isGrouped = targetCols.length >= 2;
 
 			const matchedValues = [];
 			rawRecords.forEach(record => {
 				if (!isGrouped) {
-					const data2Idx = fields.indexOf("DATA2");
+					const data2Idx = this.#nineTable.fields.indexOf("DATA2");
 					const val = data2Idx >= 0 && record.v ? record.v[data2Idx] : "";
 
 					if (String(val).toLowerCase().includes(query.toLowerCase())) {
@@ -459,7 +488,7 @@ export class NineTableFilterPanel extends HTMLElement {
 
 				} else {
 					targetCols.forEach(col => {
-						const idx = fields.indexOf(col.bind);
+						const idx = this.#nineTable.fields.indexOf(col.bind);
 						const val = idx >= 0 && record.v ? record.v[idx] : "";
 						if (String(val).toLowerCase().includes(query.toLowerCase())) {
 							matchedValues.push(val);
@@ -479,8 +508,7 @@ export class NineTableFilterPanel extends HTMLElement {
 	#onSelectAll = (e) => {
 		const isChecked = e.target.checked;
 		const rawRecords = this.#nineTable?.data?.getArray() || [];
-		const fields = this.#nineTable.fields.get();
-		const chkIdx = fields.indexOf("CHK");
+		const chkIdx = this.#nineTable.fields.indexOf("CHK");
 
 		if (chkIdx >= 0) {
 			rawRecords.forEach(record => {
@@ -646,7 +674,9 @@ export class Filtering {
 		return this.#isFiltering;
 	}
 
-	clear = (colnm) => {
+	// clear
+	clear = (colnm, options = {}) => {
+		const { invalidate = true } = options;
 
 		if (colnm) {
 			delete this.#filters[colnm];
@@ -655,99 +685,47 @@ export class Filtering {
 			this.#exprPredicate = null;
 		}
 
-		this.#isFiltering = Object.keys(this.#filters).length > 0;
-		this.#applyFiltering();
+		this.#isFiltering = Object.keys(this.#filters).length > 0 || !!this.#exprPredicate;
+		this.#sheet.toggleAttribute("filtering", this.#isFiltering);
+		this.#applyFiltering(invalidate);
 
 		this.#sheet.querySelectorAll("nine-table-filter-button").forEach(btn => {
 			btn.updateFilteredState();
 		});
-	}
+	};
 
-	set = (oFilter) => {
-		let jsonFilter = Array.isArray(oFilter)
+	// set
+	set = (oFilter, options = {}) => {
+		const { invalidate = true } = options;
+
+		const jsonFilter = Array.isArray(oFilter)
 			? Object.fromEntries(Object.keys(oFilter[0]).map(k => [k, [...new Set(oFilter.map(item => item[k]))]]))
 			: oFilter;
 
-		this.#filters = jsonFilter;
-		this.#isFiltering = Object.keys(jsonFilter).length > 0 || !!this.#exprPredicate; // 💡 [수정]
+		this.#filters = jsonFilter || {};
+		this.#isFiltering = Object.keys(this.#filters).length > 0 || !!this.#exprPredicate;
 		this.#sheet.toggleAttribute("filtering", this.#isFiltering);
 
-		this.#applyFiltering();
-	}
+		this.#applyFiltering(invalidate);
+	};
 
-	#applyFiltering1() {
-		const hostData = this.#host.data;
-		const rawRecords = hostData.getArray();
-		const fields = this.#host.fields.get();
-		const sheetIndex = this.#sheet.index;
-
-		const hasFilters = Object.keys(this.#filters).length > 0;
-
-		if (!hasFilters) {
-			rawRecords.forEach(record => {
-				if (record?.m?._?.[NINE_TABLE.META.INDEX.FILTER]) {
-					record.m._[NINE_TABLE.META.INDEX.FILTER][sheetIndex] = true;
-				}
-			});
-			this.#sheet.invalidate();
-			return;
-		}
-
-		const filterRules = Object.entries(this.#filters).map(([targetKey, allowedValues]) => {
-			const isExpr = targetKey.includes("data.") || targetKey.includes("host.") || targetKey.includes("rowItem.v");
-			return {
-				targetKey,
-				isExpr,
-				fieldIdx: !isExpr ? fields.indexOf(targetKey) : -1,
-				allowedSet: new Set(allowedValues)
-			};
-		});
-
-		rawRecords.forEach((record, recordIdx) => {
-			//if (!record) return;
-
-			if (!record.m._[NINE_TABLE.META.INDEX.FILTER]) {
-				record.m._[NINE_TABLE.META.INDEX.FILTER] = [];
-			}
-
-			let isPass = true;
-
-			for (let i = 0; i < filterRules.length; i++) {
-				const { targetKey, isExpr, fieldIdx, allowedSet } = filterRules[i];
-				let val = undefined;
-
-				if (isExpr) {
-					val = this.#host.exprEngine.evaluate(targetKey, record, recordIdx);
-				} else if (fieldIdx >= 0 && record.v) {
-					val = record.v[fieldIdx];
-				}
-
-				if (!allowedSet.has(val)) {
-					isPass = false;
-					break;
-				}
-			}
-
-			record.m._[NINE_TABLE.META.INDEX.FILTER][sheetIndex] = isPass;
-		});
-
-		this.#sheet.selection.clear();
-
-		this.#sheet.invalidate();
-	}
-
-	apply = (arg1, arg2, caseSensitive = false) => {
+	// apply
+	apply = (arg1, arg2, caseSensitive = false, options = {}) => {
+		const { invalidate = true } = options;
 		const rawRecords = this.#host.data.getArray();
-		const fields = this.#host.fields.get();
 		const exprEngine = this.#host.exprEngine;
 
-		// 1. 필드명 없이 조건식 문자열을 통째로 넘긴 경우 (예: "data.REC1 === 50 || data.REC2 === 50")
-		if (typeof arg1 === 'string' && arg2 === undefined && (arg1.includes('>') || arg1.includes('<') || arg1.includes('==') || arg1.includes('===') || arg1.includes('&&') || arg1.includes('||') || arg1.includes('data.'))) {
-			this.#exprPredicate = arg1; // 💡 필터 객체에 섞지 않고 전용 필드에 저장
+		// 1. 필드명 없이 조건식 문자열을 통째로 넘긴 경우
+		if (
+			typeof arg1 === 'string' &&
+			arg2 === undefined &&
+			(arg1.includes('>') || arg1.includes('<') || arg1.includes('==') || arg1.includes('===') || arg1.includes('&&') || arg1.includes('||') || arg1.includes('data.'))
+		) {
+			this.#exprPredicate = arg1;
 
 			this.#isFiltering = Object.keys(this.#filters).length > 0 || !!this.#exprPredicate;
 			this.#sheet.toggleAttribute("filtering", this.#isFiltering);
-			this.#applyFiltering();
+			this.#applyFiltering(invalidate);
 
 			this.#sheet.querySelectorAll("nine-table-filter-button").forEach(btn => {
 				btn.updateFilteredState();
@@ -760,8 +738,8 @@ export class Filtering {
 			const newFilters = {};
 
 			Object.entries(arg1).forEach(([fKey, qVal]) => {
-				const fieldIdx = fields.indexOf(fKey);
-				const isExpr = fKey && (fKey.includes("data.") || fKey.includes("host.") || fKey.includes("rowItem.v"));
+				const fieldIdx = this.#host.fields.indexOf(fKey);
+				const isExpr = fKey && (fKey.includes("data.") || fKey.includes("host.") || fKey.includes("provider."));
 				const matchedValues = [];
 
 				rawRecords.forEach((record, index) => {
@@ -794,7 +772,7 @@ export class Filtering {
 			this.set({
 				...(this.#filters || {}),
 				...newFilters
-			});
+			}, { invalidate });
 			return;
 		}
 
@@ -804,8 +782,8 @@ export class Filtering {
 		if (!fieldKey) return;
 
 		const trimmedQuery = String(query || "").trim();
-		const fieldIdx = fields.indexOf(fieldKey);
-		const isExpr = fieldKey && (fieldKey.includes("data.") || fieldKey.includes("host.") || fieldKey.includes("rowItem.v"));
+		const fieldIdx = this.#host.fields.indexOf(fieldKey);
+		const isExpr = fieldKey && (fieldKey.includes("data.") || fieldKey.includes("host.") || fieldKey.includes("provider."));
 		const matchedValues = [];
 
 		rawRecords.forEach((record, index) => {
@@ -839,35 +817,42 @@ export class Filtering {
 
 		this.#isFiltering = Object.keys(this.#filters).length > 0 || !!this.#exprPredicate;
 		this.#sheet.toggleAttribute("filtering", this.#isFiltering);
-		this.#applyFiltering();
+		this.#applyFiltering(invalidate);
 
 		this.#sheet.querySelectorAll("nine-table-filter-button").forEach(btn => {
 			btn.updateFilteredState();
 		});
-	}
+	};
 
-	#applyFiltering() {
+	#applyFiltering(invalidate = true) {
 		const hostData = this.#host.data;
 		const rawRecords = hostData.getArray();
-		const fields = this.#host.fields.get();
+		const fields = this.#host.fields;
 		const exprEngine = this.#host.exprEngine;
 		const sheetIndex = this.#sheet.index;
+		const filterMetaIdx = NINE_TABLE.META.INDEX.FILTER;
 
 		const hasFilters = Object.keys(this.#filters).length > 0 || !!this.#exprPredicate;
 
 		if (!hasFilters) {
-			rawRecords.forEach(record => {
-				if (record?.m?._?.[NINE_TABLE.META.INDEX.FILTER]) {
-					record.m._[NINE_TABLE.META.INDEX.FILTER][sheetIndex] = true;
+			for (let i = 0; i < rawRecords.length; i++) {
+				const meta = rawRecords[i]?.m?._;
+				if (meta?.[filterMetaIdx]) {
+					meta[filterMetaIdx][sheetIndex] = true;
 				}
-			});
-			this.#sheet.invalidate();
+			}
+			if (invalidate) {
+				this.#sheet.invalidate();
+			}
 			return;
 		}
 
-		// 💡 이제 this.#filters에는 오직 배열 형태의 컬럼 허용 값들만 존재하므로 안전함
 		const filterRules = Object.entries(this.#filters).map(([targetKey, allowedValues]) => {
-			const isExpr = targetKey.includes("data.") || targetKey.includes("host.") || targetKey.includes("rowItem.v");
+			const isExpr =
+				targetKey.includes("data.") ||
+				targetKey.includes("host.") ||
+				targetKey.includes("provider.");
+
 			return {
 				targetKey,
 				isExpr,
@@ -876,30 +861,37 @@ export class Filtering {
 			};
 		});
 
-		rawRecords.forEach((record, recordIdx) => {
-			if (!record.m._[NINE_TABLE.META.INDEX.FILTER]) {
-				record.m._[NINE_TABLE.META.INDEX.FILTER] = [];
+		const needsJson =
+			!!exprEngine &&
+			(!!this.#exprPredicate || filterRules.some(r => r.isExpr));
+
+		for (let recordIdx = 0; recordIdx < rawRecords.length; recordIdx++) {
+			const record = rawRecords[recordIdx];
+			if (!record?.m?._) continue;
+
+			const meta = record.m._;
+			if (!meta[filterMetaIdx]) {
+				meta[filterMetaIdx] = [];
 			}
 
+			const jsonRecord = needsJson ? hostData.toJson(record) : null;
 			let isPass = true;
 
-			// 💡 1. 커스텀 조건식(#exprPredicate)이 있다면 먼저 평가
 			if (this.#exprPredicate && exprEngine) {
 				try {
-					isPass = !!exprEngine.evaluate(this.#exprPredicate, record, recordIdx);
+					isPass = !!exprEngine.evaluate(this.#exprPredicate, jsonRecord, recordIdx);
 				} catch (e) {
 					isPass = false;
 				}
 			}
 
-			// 💡 2. 통과한 경우에만 일반 필터 규칙 검증 수행
 			if (isPass && filterRules.length > 0) {
 				for (let i = 0; i < filterRules.length; i++) {
 					const { targetKey, isExpr, fieldIdx, allowedSet } = filterRules[i];
-					let val = undefined;
+					let val;
 
 					if (isExpr) {
-						val = exprEngine.evaluate(targetKey, record, recordIdx);
+						val = exprEngine.evaluate(targetKey, jsonRecord, recordIdx);
 					} else if (fieldIdx >= 0 && record.v) {
 						val = record.v[fieldIdx];
 					}
@@ -911,52 +903,13 @@ export class Filtering {
 				}
 			}
 
-			record.m._[NINE_TABLE.META.INDEX.FILTER][sheetIndex] = isPass;
-		});
-
-		this.#sheet.selection.clear();
-		this.#sheet.invalidate();
-	}
-
-	// 💡 부등호 및 조건 매칭을 판별하는 헬퍼 메서드
-	#checkMatch = (val, query, caseSensitive) => {
-		const queryStr = String(query).trim();
-
-		// 부등호 연산자 패턴 매칭 (>=, <=, >, <, ==, !=)
-		const opMatch = queryStr.match(/^([><=!]=?|[><])\s*(.+)$/);
-
-		if (opMatch) {
-			const op = opMatch[1];
-			const rawTarget = opMatch[2].trim();
-
-			const numVal = Number(val);
-			const numTarget = Number(rawTarget);
-			const isNumeric = !isNaN(numVal) && !isNaN(numTarget);
-
-			if (isNumeric) {
-				if (op === '>') return numVal > numTarget;
-				if (op === '>=') return numVal >= numTarget;
-				if (op === '<') return numVal < numTarget;
-				if (op === '<=') return numVal <= numTarget;
-				if (op === '==' || op === '=') return numVal === numTarget;
-				if (op === '!=' || op === '<>') return numVal !== numTarget;
-			} else {
-				// 숫자가 아닌 경우 문자열 사전순 비교
-				const strVal = String(val);
-				if (op === '>') return strVal > rawTarget;
-				if (op === '>=') return strVal >= rawTarget;
-				if (op === '<') return strVal < rawTarget;
-				if (op === '<=') return strVal <= rawTarget;
-				if (op === '==' || op === '=') return strVal === rawTarget;
-				if (op === '!=' || op === '<>') return strVal !== rawTarget;
-			}
+			meta[filterMetaIdx][sheetIndex] = isPass;
 		}
 
-		// 부등호가 없는 일반 검색인 경우 기존처럼 포함(includes) 여부 검사
-		const strVal = String(val).trim();
-		return caseSensitive
-			? strVal.includes(queryStr)
-			: strVal.toLowerCase().includes(queryStr.toLowerCase());
+		this.#sheet.selection.clear();
+		if (invalidate) {
+			this.#sheet.invalidate();
+		}
 	}
 }
 

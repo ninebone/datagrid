@@ -1,4 +1,5 @@
 export class RowPoolRenderer {
+
     #BUFFER_ROW_COUNT = 3;
 
     #sheet;
@@ -24,6 +25,8 @@ export class RowPoolRenderer {
             const visibleRows = Math.ceil(
                 this.#sheet.viewport.innerHeight / (this.#sheet.template.height - this.#sheet.template.group.height)
             );
+
+            //console.log(this.#sheet.template.height);
 
             let dynamicBuffer = this.#BUFFER_ROW_COUNT;
             if (this.#sheet.isGroupBy) {
@@ -111,6 +114,10 @@ export class RowPoolRenderer {
         }
 
         targetTbody.trs = Array.from(container.querySelectorAll('tbody.body tr'));
+        /**
+        targetTbody.trs.forEach(tr => {
+            tr._cells = Array.from(tr.cells);
+        }); */
     };
 
     syncRowHeights = () => {
@@ -161,7 +168,8 @@ export class RowPoolRenderer {
         ].forEach(($tbody) => {
             if (!$tbody || !$tbody.trs) return;
             $tbody.trs.forEach(($tr) => {
-                $tr.style.display = 'none';
+                //$tr.style.display = 'none';
+                $tr.classList.add("hidden");
                 $tr.dataset.matrixRow = null;
                 $tr.dataset.row = null;
                 $tr.dataset.index = null;

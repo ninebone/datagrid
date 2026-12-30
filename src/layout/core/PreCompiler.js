@@ -216,6 +216,7 @@ export class PreCompiler {
                 $datalist.remove();
             }
 
+            /**
             const $tr = $cell.closest('tr');
             const expr = $cell.dataset.expr;
             if (expr) {
@@ -227,7 +228,7 @@ export class PreCompiler {
                 if (attr.value.includes("data.") || attr.value.includes("host.")) {
                     $cell.setAttribute(attr.name, host.exprEngine.precompile(attr.value));
                 }
-            });
+            }); */
 
             const originalContent = $cell.innerHTML;
             const innerAttrs = targetAttributes

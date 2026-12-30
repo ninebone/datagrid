@@ -1,5 +1,5 @@
 import { TheadCellElement } from "./core/CellElement.js";
-import {trace} from "@nopeer";
+import { trace } from "@nopeer";
 
 class CellCheckboxThead extends TheadCellElement {
     #target;
@@ -33,7 +33,17 @@ class CellCheckboxThead extends TheadCellElement {
         this.innerHTML = `
             <label><input type="checkbox" /><span>${originalContent}</span></label>
         `;
-    }
+    };
+
+    #matchesValue = (val, target) => {
+        if (val === target) return true;
+        if (val === null || val === undefined || target === null || target === undefined) return false;
+        if (typeof val === "boolean") {
+            const s = String(target).toLowerCase();
+            return val ? (s === "true" || s === "1") : (s === "false" || s === "0");
+        }
+        return String(val) === String(target);
+    };
 
     #updateState = () => {
         const $sourceCell = this.sheet.source.table.querySelector(`tbody.body [data-col="${this.cell.dataset.col}"]`);
@@ -49,7 +59,8 @@ class CellCheckboxThead extends TheadCellElement {
         const visibleExpr = $sourceCell.getAttribute("visible");
         const enableExpr = $sourceCell.getAttribute("enable");
 
-        const fieldIdx = this.host.fields.get().indexOf($bodyCell.dataset.bind);
+        const fieldIdx = this.host.fields.indexOf($bodyCell.dataset.bind);
+        if (fieldIdx < 0) return;
 
         let validItems = [];
         if (visibleExpr || enableExpr) {
@@ -65,11 +76,11 @@ class CellCheckboxThead extends TheadCellElement {
                 }
 
                 if (isEnabled && isVisible) {
-                    validItems.push(data[i].v[fieldIdx]);
+                    const rowValues = data[i]?.v || data[i]?.record?.v;
+                    validItems.push(rowValues ? rowValues[fieldIdx] : undefined);
                 }
             }
-        }
-        else {
+        } else {
             validItems = data.extract($bodyCell.dataset.bind);
         }
 
@@ -80,11 +91,15 @@ class CellCheckboxThead extends TheadCellElement {
         }
 
         const totalCount = validItems.length;
-        const checkedCount = validItems.filter(item => item === $bodyCheckbox.trueValue).length;
+        const matcher = typeof $bodyCheckbox.matchesValue === "function"
+            ? (item) => $bodyCheckbox.matchesValue(item, $bodyCheckbox.trueValue)
+            : (item) => this.#matchesValue(item, $bodyCheckbox.trueValue);
 
-        this.#target.checked = (checkedCount === totalCount) ? true : false;
-        this.#target.indeterminate = (checkedCount === 0 || checkedCount === totalCount) ? false : true;
-    }
+        const checkedCount = validItems.filter(matcher).length;
+
+        this.#target.checked = checkedCount === totalCount;
+        this.#target.indeterminate = checkedCount > 0 && checkedCount < totalCount;
+    };
 
     refresh = () => {
         this.#updateState();

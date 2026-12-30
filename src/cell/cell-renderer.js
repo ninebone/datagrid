@@ -18,11 +18,25 @@ class CellRenderer extends CellElement {
 		return this.cell?.getAttribute("html") === "true";
 	}
 
+	/**
 	refresh = () => {
-		super.refresh();
+
+		const v = super.refresh();
 
 		if (!this.#target) return;
 
+		const text = this.getDisplayText();
+		const isHtml = this.#isHtml();
+
+		this.#target.classList.toggle("is-html", isHtml);
+		if (isHtml) {
+			this.#target.innerHTML = text;
+		} else {
+			this.#target.textContent = text;
+		}
+	}; */
+
+	onRefresh = (v) => {
 		const text = this.getDisplayText();
 		const isHtml = this.#isHtml();
 

@@ -34,10 +34,10 @@ class CellCheckbox extends EditableCellElement {
 
             if (this.#isRadio) {
                 this.selectAll(false);
-                this.value = this.trueValue;
+                this.value = this.#typedValue(true);
             }
             else {
-                this.value = event.target.checked ? this.trueValue : this.falseValue;
+                this.value = this.#typedValue(event.target.checked);
             }
 
             this.sheet.rowManager.refresh(true);
@@ -52,7 +52,7 @@ class CellCheckbox extends EditableCellElement {
             if (e.code === "Space") {
                 e.preventDefault();
 
-                this.value = this.#target.checked ? this.falseValue : this.trueValue;
+                this.value = this.#typedValue(!this.#target.checked);
 
                 this.sheet.rowManager.refresh(true);
             }
@@ -72,39 +72,65 @@ class CellCheckbox extends EditableCellElement {
         `;
     }
 
+    #matchesValue = (val, target) => {
+        if (val === target) return true;
+        if (val === null || val === undefined || target === null || target === undefined) return false;
+        if (typeof val === "boolean") {
+            const s = String(target).toLowerCase();
+            return val ? (s === "true" || s === "1") : (s === "false" || s === "0");
+        }
+        return String(val) === String(target);
+    }
+
+    #typedValue = (checked) => {
+        const raw = checked ? this.trueValue : this.falseValue;
+        if (typeof this.value === "number") {
+            const num = Number(raw);
+            return Number.isNaN(num) ? raw : num;
+        }
+        return raw;
+    };
+
     refresh = () => {
         const val = super.refresh();
 
-        this.#target.checked = (val === this.trueValue);
+        const isTrue = this.#matchesValue(val, this.trueValue);
+        const isFalse = this.#matchesValue(val, this.falseValue);
+
+        this.#target.checked = isTrue;
 
         if (this.isValid()) {
-            this.#validate(val);
+            this.#validate(val, isTrue, isFalse);
         }
 
-        const displayText = (val === this.trueValue) ? this.#trueText : ((val === this.falseValue) ? this.#falseText : val);
+        const displayText = isTrue
+            ? this.#trueText
+            : (isFalse ? this.#falseText : val);
 
         if (this.#label) {
-            this.#label.textContent = displayText;
+            this.#label.textContent = displayText ?? "";
         }
     };
 
-    #validate = (val) => {
+    #validate = (val, isTrue = this.#matchesValue(val, this.trueValue), isFalse = this.#matchesValue(val, this.falseValue)) => {
 
         this.cell.classList.remove("invalid");
 
         if (val !== "" && val !== null && val !== undefined) {
-            if (val !== this.trueValue && val !== this.falseValue) {
+            if (!isTrue && !isFalse) {
                 this.cell.classList.add("invalid");
             }
         }
     };
 
     selectAll = (v) => {
-
         const data = this.sheet.view.getArray();
         const colIndex = this.host.fields.indexOf(this.cell.dataset.bind);
 
         if (colIndex < 0) return;
+
+        const raw = v ? this.trueValue : this.falseValue;
+        const num = Number(raw);
 
         for (let i = 0; i < data.length; i++) {
             if (this.#enable && super.getExprValue(this.#enable, data[i], i, this.cell) === false) continue;
@@ -112,7 +138,8 @@ class CellCheckbox extends EditableCellElement {
             if (this.#visible && super.getExprValue(this.#visible, data[i], i, this.cell) === false) continue;
 
             // tree
-            (data[i].v || data[i].record.v)[colIndex] = v ? this.trueValue : this.falseValue;
+            const arr = data[i].v || data[i].record.v;
+            arr[colIndex] = (typeof arr[colIndex] === "number" && !Number.isNaN(num)) ? num : raw;
         }
 
         super.sheet.invalidate();

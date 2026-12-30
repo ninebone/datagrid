@@ -225,7 +225,8 @@ export class NineTableSheet extends HTMLElement {
         const activeParent = (v) => {
 
             if (['NINE-TABLE-SIMPLE'].includes(this.#host.tagName)) {
-                const $parent = this.#host.closest("nine-table-filter-panel, cell-combo-panel");
+                //const $parent = this.#host.closest("nine-table-filter-panel, cell-combo-panel");
+                const $parent = this.#host.closest("cell-combo-panel");
                 if ($parent) {
                     v ? $parent.classList.add('active') : $parent.classList.remove('active');
                 }
@@ -246,6 +247,8 @@ export class NineTableSheet extends HTMLElement {
         this.querySelector(`.ng-container-body`).appendChild(this.#source.table);
 
         this.#template = {
+            fixedHeight: 0,
+            viewHeight: 0,
             height: 0,
             heights: [],
             length: 0,
@@ -257,13 +260,13 @@ export class NineTableSheet extends HTMLElement {
         }
 
         this.querySelectorAll(`.ng-container-body tbody.body tr`).forEach(($tr) => {
-            const h = Math.max($tr.offsetHeight || 0, 28);
+            const h = Math.max($tr.offsetHeight || 0, 18);
             this.#template.height += h;
             this.#template.heights.push(h);
         });
 
         this.querySelectorAll(`.ng-container-body tbody.body tr[group-by]`).forEach(($tr) => {
-            const h = Math.max($tr.offsetHeight || 0, 28);
+            const h = Math.max($tr.offsetHeight || 0, 18);
             this.#template.group.height += h;
             this.#template.group.heights.push(h);
         });
@@ -295,7 +298,8 @@ export class NineTableSheet extends HTMLElement {
         }
 
         this.querySelectorAll(("tbody.body tr")).forEach(($tr) => {
-            $tr.style.display = "none";
+            //$tr.style.display = "none";
+            $tr.classList.add("hidden");
         });
 
         this.querySelector(`.ng-container-body table`).remove();
@@ -304,6 +308,8 @@ export class NineTableSheet extends HTMLElement {
     };
 
     generate = () => {
+
+
 
         this.#renderSplitContainers();
 
@@ -325,6 +331,14 @@ export class NineTableSheet extends HTMLElement {
                 tfoot: this.querySelector(`${prefix} tfoot`),
             };
         });
+
+        this.#template.fixedHeight =
+            (this.#elements.body.thead?.offsetHeight || 0) +
+            (this.#elements.body.tfoot?.offsetHeight || 0) +
+            this.#elements.body.tbody.head.offsetHeight;
+
+        this.#template.viewHeight =
+            this.querySelector('.ng-sheet-body').offsetHeight || 0;
 
         this.#rowManager.initialize();
 
@@ -500,6 +514,7 @@ export class NineTableSheet extends HTMLElement {
         }
 
         this.#elements.mainBody.addEventListener('scroll', (e) => {
+
             this.querySelectorAll("nine-table-filter-panel,cell-combo-panel").forEach($el => {
                $el.classList.remove('active');
             });
@@ -539,6 +554,7 @@ export class NineTableSheet extends HTMLElement {
         `;
 
         this.#elements = {
+            viewport: this.querySelector('.ng-sheet-body'),
             mainBody: this.querySelector('.ng-sheet-body .ng-container-body'),
             hscrollbar: this.querySelector('nine-table-hscrollbar'),
             vscrollbar: this.querySelector('nine-table-vscrollbar'),

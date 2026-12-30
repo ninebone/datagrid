@@ -116,14 +116,31 @@ export class Sorting {
 		this.#applySorting($cell);
 	}
 
-	#applySorting($cell) {
-		this.#sheet.view.setSorting(this.#columns);
-		this.#syncHeaderUI();
-		this.#sheet.grouping?.expand?.();
+	#applySorting($cell, invalidate = true) {
+		//requestAnimationFrame(() => {
 
-		requestAnimationFrame(() => {
-			this.#sheet.invalidate();
-		});
+			const t0 = performance.now();
+			this.#sheet.view.setSorting(this.#columns);
+			const t1 = performance.now();
+
+			this.#syncHeaderUI();
+			this.#sheet.grouping.expand();
+			const t2 = performance.now();
+
+			/**
+			console.log('[Sorting]', {
+				rules: this.#columns.map(c => `${c.colName}:${c.asc ? 'asc' : 'desc'}:expr=${!!c.expr}`),
+				setSorting: +(t1 - t0).toFixed(1) + 'ms',
+				uiAndGroup: +(t2 - t1).toFixed(1) + 'ms',
+				invalidate
+			}); */
+
+			if (invalidate) {
+				requestAnimationFrame(() => {
+					this.#sheet.invalidate();
+				});
+			}
+		//});
 
 		if (!$cell) return;
 
@@ -176,7 +193,7 @@ export class Sorting {
 	}
 
 	// 기존 #resolveColumnMeta 헬퍼 (헤더 더블클릭과 apply() 공용)
-	#findColumnMeta(colName) {
+	#findColumnMeta = (colName, useExpr = true) => {
 		const table = this.#sheet.source?.table;
 		if (!table || !colName) return {};
 
@@ -189,12 +206,7 @@ export class Sorting {
 
 			const colIndex = $td.dataset.col;
 			const subRowIndex = tr.dataset.subrow || String(tr.sectionRowIndex);
-			/**
-			const colType = this.#host.data?.getColumnType
-				? this.#host.data.getColumnType(colName)
-				: 'string';
-			const exprVal = colType !== 'number' && $td.dataset.expr ? $td.dataset.expr : null; */
-			const exprVal = $td.dataset.expr ? $td.dataset.expr : null;
+			const exprVal = useExpr && $td.dataset.expr ? $td.dataset.expr : null;
 
 			return { colIndex, subRowIndex, exprVal };
 		}
@@ -216,73 +228,66 @@ export class Sorting {
 	 * - apply([{ col: 'STATUS', dir: 'asc' }, { col: 'AGE', dir: 'desc' }])
 	 */
 	apply = (arg1, arg2 = 'asc', options = {}) => {
-		const { append = false } = options;
+		const { append = false, useExpr = true, invalidate = true } = options;
 
-		// 1. 배열 형태 멀티 정렬
-		if (Array.isArray(arg1)) {
-			const nextRules = [];
-			for (const item of arg1) {
-				if (!item) continue;
-				const colName = item.col || item.colName || item.colname || item.field;
-				if (!colName) continue;
-
-				const asc = this.#normalizeDir(item.dir ?? item.asc ?? 'asc');
-				if (asc === null) continue;
-
-				const { colIndex, subRowIndex, exprVal } = this.#findColumnMeta(colName);
-				nextRules.push({
-					colIndex,
-					subRowIndex,
-					colname: colName,
-					colName,
-					expr: exprVal,
-					asc,
-					'expr-func': exprVal ? (record, idx) => this.#host.exprEngine(exprVal, record, idx) : null
-				});
-			}
-
-			this.#columns = nextRules;
-			this.#applySorting(null);
-			return;
-		}
-
-		// 2. 단일 컬럼 정렬
-		const colName = arg1;
-		if (!colName) {
+		// 빈 값이면 복원
+		if (!Array.isArray(arg1) && !arg1) {
 			this.restore();
 			return;
 		}
 
-		const asc = this.#normalizeDir(arg2);
-		if (!append) {
-			this.#columns = [];
-		}
+		// 입력을 정렬 룰 배열로 정규화
+		const incomingRules = Array.isArray(arg1)
+			? arg1
+				.filter(Boolean)
+				.map(item => {
+					const colName = item.col || item.colName || item.colname || item.field;
+					if (!colName) return null;
+					const asc = this.#normalizeDir(item.dir ?? item.asc ?? 'asc');
+					if (asc === null) return null;
+					return {
+						colName,
+						asc,
+						useExpr: item.useExpr ?? useExpr
+					};
+				})
+				.filter(Boolean)
+			: (() => {
+				const asc = this.#normalizeDir(arg2);
+				return [{ colName: arg1, asc, useExpr }];
+			})();
 
-		if (asc === null) {
-			this.#columns = this.#columns.filter(m => m.colName !== colName);
-			this.#applySorting(null);
+		// 단일 해제(dir/asc가 null) 처리
+		if (!Array.isArray(arg1) && incomingRules[0]?.asc === null) {
+			this.#columns = this.#columns.filter(m => m.colName !== arg1);
+			this.#applySorting(null, invalidate);
 			return;
 		}
 
-		const { colIndex, subRowIndex, exprVal } = this.#findColumnMeta(colName);
-		const existingIdx = this.#columns.findIndex(m => m.colName === colName);
-		const ruleData = {
-			colIndex,
-			subRowIndex,
-			colname: colName,
-			colName,
-			expr: exprVal,
-			asc,
-			'expr-func': exprVal ? (record, idx) => this.#host.exprEngine(exprVal, record, idx) : null
-		};
+		const nextRules = incomingRules.map(({ colName, asc, useExpr: ruleUseExpr }) => {
+			const { colIndex, subRowIndex, exprVal } = this.#findColumnMeta(colName, ruleUseExpr);
+			return {
+				colIndex,
+				subRowIndex,
+				colname: colName,
+				colName,
+				expr: exprVal,
+				asc,
+				'expr-func': exprVal ? (record, idx) => this.#host.exprEngine(exprVal, record, idx) : null
+			};
+		});
 
-		if (existingIdx >= 0) {
-			this.#columns[existingIdx] = ruleData;
+		if (Array.isArray(arg1) || !append) {
+			this.#columns = nextRules;
 		} else {
-			this.#columns.push(ruleData);
+			for (const rule of nextRules) {
+				const existingIdx = this.#columns.findIndex(m => m.colName === rule.colName);
+				if (existingIdx >= 0) this.#columns[existingIdx] = rule;
+				else this.#columns.push(rule);
+			}
 		}
 
-		this.#applySorting(null);
+		this.#applySorting(null, invalidate);
 	};
 
 	clear = () => {

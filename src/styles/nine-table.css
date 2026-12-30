@@ -13,7 +13,7 @@ cell-button {
 
     display: block;
     position: absolute;
-    inset: 0; /* top: 0, right: 0, bottom: 0, left: 0 */
+    inset: 0;
     padding: 3px 4px;
 
     button {
@@ -294,10 +294,11 @@ cell-combo-panel.loading::before {
     }
 }
 
+.cell-virtual-hidden {
+    display: none !important;
+}
 
 .cell-edit-cover {
-    position: absolute;
-    inset: 0;
     z-index: 1;
     user-select: none;
     overflow: hidden;
@@ -312,7 +313,6 @@ cell-combo-panel.loading::before {
 }
 .cell-edit-cover:not(.is-html) {
     display: block;
-    line-height: 30px; /* 또는 행 높이에 맞게 상속 / 아래 대안 참고 */
     white-space: nowrap;
     text-overflow: ellipsis;
 }
@@ -330,28 +330,19 @@ td[disabled="true"] {
 }
 
 td[text-align="left"] {
-    input {
-        text-align: left;
-    }
-    .cell-edit-cover {
+    * {
         justify-content: flex-start;
         text-align: left;
     }
 }
 td[text-align="center"] {
-    input {
-        text-align: center;
-    }
-    .cell-edit-cover {
+    * {
         justify-content: center;
         text-align: center;
     }
 }
 td[text-align="right"] {
-    input {
-        text-align: right;
-    }
-    .cell-edit-cover {
+    * {
         justify-content: flex-end;
         text-align: right;
     }
@@ -374,6 +365,44 @@ td[text-align="right"] {
     span.wrapper {
         justify-content: flex-end;
     }
+}
+
+a,button {
+    cursor: pointer;
+    * {
+        cursor: pointer;
+    }
+}
+
+
+
+[cell-type="combo"]:not([edit-icon="false"]) .cell-edit-cover,
+[cell-type="input-date"]:not([edit-icon="false"]) .cell-edit-cover,
+[cell-type="input-color"]:not([edit-icon="false"]) .cell-edit-cover {
+	padding-right: 12px;
+}
+
+[cell-type="combo"]:not([edit-icon="false"]) .cell-edit-cover::after,
+[cell-type="input-date"]:not([edit-icon="false"]) .cell-edit-cover::after,
+[cell-type="input-color"]:not([edit-icon="false"]) .cell-edit-cover::after {
+	content: "";
+	position: absolute;
+	right: 4px;
+	top: 50%;
+	width: 12px;
+	height: 12px;
+	transform: translateY(-50%);
+	pointer-events: none;
+	background-color: currentColor;
+	opacity: 0.65;
+	-webkit-mask-position: center;
+	mask-position: center;
+	-webkit-mask-size: contain;
+	mask-size: contain;
+	-webkit-mask-repeat: no-repeat;
+	mask-repeat: no-repeat;
+	-webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
 }
 
 :host {
@@ -546,6 +575,42 @@ cell-input-number {
     input:read-only {
         border-color: var(--cell-input-readonly-bg);
         filter: brightness(97%);
+    }
+}
+cell-link {
+    --cell-link-color: #2563eb;
+    --cell-link-decoration: underline;
+
+    --cell-link-hover-color: #1d4ed8;
+    --cell-link-hover-decoration: underline;
+
+    display: flex;
+    align-content: center;
+    align-items: center;
+
+    a {
+        display: inline-block;
+        color: var(--cell-link-color);
+        text-decoration: var(--cell-link-decoration);
+        text-underline-offset: 2px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        overflow: hidden;
+        cursor: pointer;
+        * {
+            cursor: pointer;
+        }
+    }
+
+    a:hover {
+        color: var(--cell-link-hover-color);
+        text-decoration: var(--cell-link-hover-decoration);
+    }
+
+    a[aria-disabled="true"] {
+        opacity: 0.45;
+        pointer-events: none;
+        text-decoration: none;
     }
 }
 cell-radio {
@@ -1518,7 +1583,7 @@ nine-table-filter-panel.loading::before {
 
 
 :host {
-    display: flex;
+    display: flex !important;
     flex-direction: column;
     position: relative;
     overflow: hidden;
@@ -1784,6 +1849,28 @@ nine-table-filter-panel.loading::before {
         }
     }
 
+    cell-button {
+        --cell-button-border: 1px solid #4b4b57;
+        --cell-button-color: #e5e7eb;
+        --cell-button-background: #2e2e36;
+
+        --cell-button-hover-border: 1px solid #5c5c6b;
+        --cell-button-hover-color: #f9fafb;
+        --cell-button-hover-background: #3a3a44;
+
+        --cell-button-active-border: 1px solid #6b6b7b;
+        --cell-button-active-color: #f9fafb;
+        --cell-button-active-background: #26262d;
+    }
+
+    cell-link {
+        --cell-link-color: #60a5fa;
+        --cell-link-decoration: underline;
+
+        --cell-link-hover-color: #93c5fd;
+        --cell-link-hover-decoration: underline;
+    }
+
     nine-table-sheet {
         --sheet-bg: #25252b;
         --sheet-nodata-color: #9ca3af;
@@ -2032,6 +2119,7 @@ cell-input, cell-input-number, cell-button, cell-input-color, cell-input-date, c
     inset: 0;
     padding: 2px 4px;
     display: flex;
+    align-items: center;
 
     input, button {
         height: 100%;

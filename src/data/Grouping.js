@@ -35,7 +35,6 @@ export class GroupingManager {
 	#setDepthCollapse(targetDepth, collapse) {
 		const validRaw = this.#sheet.view.getValidRecords ? this.#sheet.view.getValidRecords() : this.#host.data.getRawRecords();
 		const groupColumns = this.#groupColumns;
-		const fields = this.#host.fields.get();
 
 		if (!groupColumns || groupColumns.length === 0) return;
 
@@ -54,11 +53,14 @@ export class GroupingManager {
 			}
 		};
 
-		const nestedTree = Grouping.buildNestedMap(validRaw.filter(o => !o.__ng?.deleted), groupColumns, fields);
+		const nestedTree = Grouping.buildNestedMap(validRaw.filter(o => !o.__ng?.deleted), groupColumns, this.#host.fields.get());
 		updateMapByDepth(nestedTree, 0, "");
 	}
 
 	expand(depth) {
+
+		if (!this.#sheet.isGroupBy) return;
+
 		if (depth === null || depth === undefined) {
 			this.#collapsedMap.clear();
 		}
@@ -71,7 +73,7 @@ export class GroupingManager {
 
 	collapse(depth) {
 
-		//trace.log(depth);
+		if (!this.#sheet.isGroupBy) return;
 
 		if (depth === null || depth === undefined) {
 			for (const groupId of this.#groupMap.keys()) {

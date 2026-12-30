@@ -25,6 +25,8 @@ export class CellCombo extends EditableCellElement {
 		this.#togglePanel();
 	}
 	onRefresh = (v) => {
+		//console.log("r3", this.tr.dataset.index, this.cell.dataset.bind, this.cell.dataset.col)
+
 		this.#target.textContent = this.#getDisplayText() || "Select";
 		this.#validateInput();
 	};
@@ -34,7 +36,11 @@ export class CellCombo extends EditableCellElement {
 	};
 
 	#getDisplayText = () => {
-		if (!this.value || !Array.isArray(this.#dataSource)) return "";
+		//if (!this.value || !Array.isArray(this.#dataSource)) return "";
+
+		if (this.value === null || this.value === undefined || this.value === "" || !Array.isArray(this.#dataSource)) {
+			return "";
+		}
 
 		if (this.multi) {
 			const keys = String(this.value).split(this.multiSeparator);
@@ -43,7 +49,9 @@ export class CellCombo extends EditableCellElement {
 				.map(m => m[this.valueName])
 				.join(this.multiSeparator);
 		} else {
+
 			const found = this.#dataSource.find(m => String(m[this.keyName]) === String(this.value));
+			//console.log(this.cell, this.#dataSource, found ? found[this.valueName] : this.value);
 			return found ? found[this.valueName] : this.value;
 		}
 	}
@@ -78,8 +86,8 @@ export class CellCombo extends EditableCellElement {
 		//if (!this.sheet || !this.cell) return;
 
 		const dataSource = this.cell.getAttribute("data-source");
-		if (dataSource) {
-			this.#dataSource = super.getExprValue(dataSource, super.tr.data, super.tr.dataset.row);
+		if (dataSource && this.host?.exprEngine) {
+			this.#dataSource = this.host.exprEngine?.evaluate(dataSource, this.tr.data, this.tr.dataset.index, this.tr.getAttribute("group-by"));
 		}
 	}
 

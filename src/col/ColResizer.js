@@ -530,7 +530,7 @@ export class ColResizer {
             }
         });
 
-        const fieldIdx = this.#host.fields.get().indexOf(tbodyCell.dataset.bind);
+        const fieldIdx = this.#host.fields.indexOf(tbodyCell.dataset.bind);
 
         const computedStyle = window.getComputedStyle(tbodyCell);
         const font = computedStyle.font || '12px sans-serif';

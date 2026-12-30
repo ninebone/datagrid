@@ -33,12 +33,11 @@ export class TreeManager {
 	}
 
 	collapseAll(rawRecords) {
-		const fields = this.#host?.fields?.get() || [];
 		const $cell = this.#sheet?.source?.table?.querySelector("tbody [cell-type='tree']");
 		const idField = $cell?.getAttribute("key-name") || 'id';
 		const parentIdField = $cell?.getAttribute("parent-key-name") || 'parentId';
 
-		const treeData = Tree.buildTree(rawRecords, idField, parentIdField, fields);
+		const treeData = Tree.buildTree(rawRecords, idField, parentIdField, this.#host.fields.get());
 
 		const collectIds = (nodes) => {
 			if (!nodes || !Array.isArray(nodes)) return;
@@ -63,12 +62,11 @@ export class TreeManager {
 		const validRaw = this.#sheet.view.getValidRecords ? this.#sheet.view.getValidRecords() : this.#host?.data?.getRawRecords();
 		if (!validRaw || validRaw.length === 0) return;
 
-		const fields = this.#host?.fields?.get() || [];
 		const $cell = this.#sheet?.source?.table?.querySelector("tbody [cell-type='tree']");
 		const idField = $cell?.getAttribute("key-name") || 'id';
 		const parentIdField = $cell?.getAttribute("parent-key-name") || 'parentId';
 
-		const treeData = Tree.buildTree(validRaw.filter(o => !o.__ng?.deleted), idField, parentIdField, fields);
+		const treeData = Tree.buildTree(validRaw.filter(o => !o.__ng?.deleted), idField, parentIdField, this.#host.fields.get());
 
 		const updateMapByDepth = (nodes, currentDepth) => {
 			if (!nodes || !Array.isArray(nodes)) return;
@@ -115,12 +113,11 @@ export class TreeManager {
 		const validRaw = this.#sheet.view.getValidRecords ? this.#sheet.view.getValidRecords() : this.#host?.data?.getRawRecords();
 		if (!validRaw || validRaw.length === 0) return null;
 
-		const fields = this.#host?.fields?.get() || [];
 		const $cell = this.#sheet?.source?.table?.querySelector("tbody [cell-type='tree']");
 		const idField = $cell?.getAttribute("key-name") || 'id';
 		const parentIdField = $cell?.getAttribute("parent-key-name") || 'parentId';
 
-		const treeData = Tree.buildTree(validRaw.filter(o => !o.__ng?.deleted), idField, parentIdField, fields);
+		const treeData = Tree.buildTree(validRaw.filter(o => !o.__ng?.deleted), idField, parentIdField, this.#host.fields.get());
 
 		let targetIds = [];
 

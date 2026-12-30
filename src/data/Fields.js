@@ -273,4 +273,29 @@ export class fields {
 
         this.#adjust();
     };
+
+    clear = () => {
+        this.#fields = [];
+        this.#fieldNames = [];
+        this.#fieldIndex.clear();
+        this.#fieldTypes.clear();
+    };
+
+    /**
+     * HTML 스캔 없이 지정한 순서 그대로 필드를 교체 (setArray / Fast Path용)
+     */
+    replace = (input) => {
+        const list = Array.isArray(input) ? input : [];
+        const seen = new Set();
+        const next = [];
+
+        for (const fName of list) {
+            if (!fName || fName === "__ng" || seen.has(fName)) continue;
+            seen.add(fName);
+            next.push({ name: fName, type: "string" });
+        }
+
+        this.#fields = next;
+        this.#refreshCache();
+    };
 }

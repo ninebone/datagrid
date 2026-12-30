@@ -50,6 +50,7 @@ export class ngData {
 
 	#getValidRecords = () => {
 		const rawRecords = this.#parent.rawRecords || [];
+		//return rawRecords;
 		return rawRecords.filter(item => item.m._[NINE_TABLE.META.INDEX.ROW_STATE] !== NINE_TABLE.ROW_STATE.DELETE);
 	};
 
@@ -77,12 +78,8 @@ export class ngData {
 	enhanceArray = (arr) => {
 		if (!Array.isArray(arr)) arr = [arr];
 
-		const host = this.#host;
-
-
 		arr.extract = (colnm) => {
-			const fields = host.fields.get();
-			const idx = fields.indexOf(colnm);
+			const idx = this.#host.fields.indexOf(colnm);
 			if (idx === -1) return [];
 
 			return arr
@@ -93,45 +90,13 @@ export class ngData {
 				});
 		};
 
-
-		/**
-		const originalFilter = arr.filter.bind(arr);
-		arr.filter = (predicate) => {
-			if (typeof predicate !== 'function') {
-				return this.enhanceArray(originalFilter(predicate));
-			}
-
-			const fields = host.fields.get();
-			const fnStr = predicate.toString();
-
-			let rewrittenStr = fnStr;
-			fields.forEach((fieldName, idx) => {
-				// 💡 r.DEPART를 만나면 일반 행(r.v)과 그루핑 행(r.record.v)을 모두 안전하게 탐색하도록 변환
-				const regex = new RegExp(`\\b([a-zA-Z_$][\\w$]*)\\.${fieldName}\\b`, 'g');
-				rewrittenStr = rewrittenStr.replace(regex, (match, paramName) => {
-					return `(${paramName}?.v ? ${paramName}.v[${idx}] : (${paramName}?.record?.v ? ${paramName}.record.v[${idx}] : undefined))`;
-				});
-			});
-
-			let compiledPredicate;
-			try {
-				compiledPredicate = (0, eval)(`(${rewrittenStr})`);
-			} catch (e) {
-				compiledPredicate = predicate;
-			}
-
-			const filteredArr = originalFilter(compiledPredicate);
-			return this.enhanceArray(filteredArr);
-		};
-		*/
-
 		return arr;
 	};
 
 	getColumnType = (colnm) => {
 
 		const rawRecords = this.#parent.rawRecords || [];
-		const colIdx = this.#host.fields.get().indexOf(colnm);
+		const colIdx = this.#host.fields.indexOf(colnm);
 		if (colIdx === -1 || !Array.isArray(rawRecords)) return 'unknown';
 
 		for (const record of rawRecords) {
@@ -164,8 +129,7 @@ export class ngData {
 		const targetRecord = validRecords[at];
 
 		if (colnm != null) {
-			const fields = this.#host.fields.get();
-			const idx = fields.indexOf(colnm);
+			const idx = this.#host.fields.indexOf(colnm);
 			return (idx >= 0) ? targetRecord.v[idx] : null;
 		}
 
@@ -195,10 +159,9 @@ export class ngData {
 		if (at < 0 || at >= validRecords.length) return null;
 
 		const targetRecord = validRecords[at];
-		const fields = this.#host.fields.get();
 
 		if (colnm != null) {
-			const idx = fields.indexOf(colnm);
+			const idx = this.#host.fields.indexOf(colnm);
 			return (idx >= 0) ? targetRecord.v[idx] : null;
 		}
 
@@ -229,136 +192,137 @@ export class ngData {
 		this.set(v);
 	}
 
-	#invalidatePending = null;
-
-	#invalidate1 = () => {
-		if (this.#invalidatePending) {
-			return this.#invalidatePending;
-		}
-
-		this.#invalidatePending = new Promise((resolve, reject) => {
-			requestAnimationFrame(() => {
-				try {
-					const start = performance.now();
-
-					this.#host.shadowRoot
-						.querySelectorAll("nine-table-sheet")
-						.forEach(sheet => sheet.invalidate());
-
-					this.#host.shadowRoot
-						.querySelector("nine-table-sheets-footer")
-						?.refresh();
-
-					this.#host.layoutManager?.applyAutoHeight?.();
-
-					const elapsed = performance.now() - start;
-
-					resolve(elapsed);
-
-				} catch (error) {
-					reject(error);
-
-				} finally {
-					this.#invalidatePending = null;
-				}
-			});
-		});
-
-		return this.#invalidatePending;
-	};
-
 	#invalidate = () => {
-		//setTimeout(() => {
+		//console.trace("invalidate");
+
+		this.#host.shadowRoot
+			.querySelectorAll("nine-table-sheet")
+			.forEach(sheet => sheet.invalidate());
+
+		requestAnimationFrame(() => {
 			this.#host.shadowRoot
-				.querySelectorAll("nine-table-sheet")
-				.forEach(sheet => sheet.invalidate());
-
-			requestAnimationFrame(() => {
-				this.#host.shadowRoot
-					.querySelector("nine-table-sheets-footer")
-					?.refresh();
-			});
-			//this.#host.layoutManager?.applyAutoHeight?.();
-		//});
-
+				.querySelector("nine-table-sheets-footer")
+				?.refresh();
+		});
 	};
 
-	set = (dataSource) => {
+
+	/**
+	 * 필드 배열과 2차원 행 배열로 데이터를 교체합니다.
+	 * 기존 fields를 초기화한 뒤 새 fields로 세팅하므로 매핑/복사 없이 바로 적재합니다.
+	 * @param {string[]} fields - 행 데이터 열 순서와 일치하는 필드명 배열
+	 * @param {Array<Array<*>>} rows - 2차원 배열 데이터
+	 * @param {object} [options] - { sort, filter, useExpr, copy }
+	 */
+	set = (dataSource, options = {}) => {
+		const {
+			fields = null,
+			sort = null,
+			filter = null,
+			useExpr = true,
+			copy = false
+		} = options || {};
 
 		return new Promise((resolve, reject) => {
-
 			const loadData = () => {
-				const start = performance.now();
-
 				this.#host.loading = true;
 
-				const scheduled = performance.now();
-
-				const callbackStart = performance.now();
-
-				const result = {
-					rows: Array.isArray(dataSource)
-						? dataSource.length
-						: 1,
-
-					timerDelay: callbackStart - scheduled,
-
-					clear: 0,
-					add: 0,
-					invalidate: 0,
-					processing: 0,
-					total: 0
-				};
-
 				try {
-					let t = performance.now();
+					const isArrayDS = Array.isArray(dataSource);
+					const is2DArray = isArrayDS && dataSource.length > 0 && Array.isArray(dataSource[0]);
 
+					if (is2DArray && (!Array.isArray(fields) || fields.length === 0)) {
+						throw new Error("set(): 2D array data requires options.fields");
+					}
+
+					// 1. 레코드/뷰/인덱스 초기화
 					this.clear(false);
 
-					result.clear = performance.now() - t;
+					let rowCount = 0;
 
-					t = performance.now();
+					// 2. 데이터 적재 분기
+					if (is2DArray) {
+						// [Fast Path] 2차원 배열: 전달된 fields를 앞(0..N-1)에 고정, 기존 필드는 중복 제외 후 뒤에 부착
+						const fieldsApi = this.#host.fields;
+						const existingFields = typeof fieldsApi.get === "function" ? fieldsApi.get() : [];
+						const mergedFields = [];
+						const seen = new Set();
 
-					this.add(dataSource, false, false);
+						for (const f of fields) {
+							if (!f || seen.has(f)) continue;
+							seen.add(f);
+							mergedFields.push(f);
+						}
 
-					result.add = performance.now() - t;
+						for (const f of existingFields) {
+							if (!f || seen.has(f)) continue;
+							seen.add(f);
+							mergedFields.push(f);
+						}
 
-					t = performance.now();
+						if (typeof fieldsApi.replace === "function") {
+							fieldsApi.replace(mergedFields);
+						} else {
+							if (typeof fieldsApi.clear === "function") fieldsApi.clear();
+							fieldsApi.add(mergedFields);
+						}
 
-					this.#invalidate();
+						rowCount = dataSource.length;
+						const processedArr = new Array(rowCount);
+						const ROW_STATE_EMPTY = NINE_TABLE.ROW_STATE.EMPTY;
 
-					result.invalidate = performance.now() - t;
+						for (let i = 0; i < rowCount; i++) {
+							const row = dataSource[i];
+							const values = Array.isArray(row)
+								? (copy ? row.slice() : row)
+								: [];
 
-					result.processing =
-						performance.now() - callbackStart;
+							processedArr[i] = {
+								v: values,
+								m: { _: [this.nextId, ROW_STATE_EMPTY, [], []] }
+							};
+						}
 
-					// 기존 loading 해제 흐름 유지
-					//setTimeout(() => {
-						this.#host.loading = false;
+						this.#parent.rawRecords = processedArr;
+						this.#cacheCount = rowCount;
+						this.#rowIndexDirty = true;
 
-
-						result.total =
-							performance.now() - start;
-						/**
-						console.group(
-							`[NineTable] ${result.rows.toLocaleString()} rows`
+						this.#host.dispatchEvent(
+							new CustomEvent(NINE_TABLE.EVENT.ROW_ADDED, {
+								bubbles: true,
+								detail: {
+									target: this.#host,
+									rowId: rowCount > 0 ? processedArr[0].m._[NINE_TABLE.META.INDEX.ROWID] : null
+								}
+							})
 						);
+					} else {
+						// [기존 경로] JSON 객체 또는 객체 배열 (빈 배열 포함)
+						if (!isArrayDS || dataSource.length > 0) {
+							this.add(dataSource, false, false);
+							rowCount = this.#cacheCount;
+						}
+					}
 
-						console.table({
-							"Timer Delay": { ms: result.timerDelay.toFixed(3) },
-							"Clear": { ms: result.clear.toFixed(3) },
-							"Add": { ms: result.add.toFixed(3) },
-							"Invalidate": { ms: result.invalidate.toFixed(3) },
-							"Processing": { ms: result.processing.toFixed(3) },
-							"Total": { ms: result.total.toFixed(3) }
-						});
+					// 3. 필터 / 정렬 적용 (filter가 sort보다 먼저)
+					const sheet = this.#host.sheet?.();
 
-						console.groupEnd();
-						*/
-						resolve(result);
+					if (filter) {
+						if (typeof filter === "string") {
+							sheet.filtering.apply(filter, undefined, false, { invalidate: false });
+						} else if (typeof filter === "object") {
+							sheet.filtering.set(filter, { invalidate: false });
+						}
+					}
 
-					//}, 0);
+					if (sort && (!Array.isArray(sort) || sort.length > 0) && sheet?.sorting) {
+						sheet.sorting.apply(sort, undefined, { useExpr, invalidate: false });
+					}
 
+					// 4. 화면 갱신
+					this.#invalidate();
+					this.#host.loading = false;
+					resolve(rowCount);
 				} catch (error) {
 					this.#host.loading = false;
 					reject(error);
@@ -368,11 +332,7 @@ export class ngData {
 			if (this.#host.loaded) {
 				loadData();
 			} else {
-				this.#host.addEventListener(
-					NINE_TABLE.EVENT.LOAD,
-					loadData,
-					{ once: true }
-				);
+				this.#host.addEventListener(NINE_TABLE.EVENT.LOAD, loadData, { once: true });
 			}
 		});
 	};
@@ -388,7 +348,7 @@ export class ngData {
 	#getDefaultMeta = (rowid = 0) => {
 
 		return {
-			rowState: ngData.ROW_STATE.EMPTY,
+			//rowState: ngData.ROW_STATE.EMPTY,
 			//deleted: false,
 			//filtered: false,
 			//height: this.#defaultHeight.slice(),
@@ -421,11 +381,12 @@ export class ngData {
 	};
 
 	/**
-	 * 내부 레코드({ v: [...] }) 또는 레코드 배열을 JSON 객체로 변환
+	 * 내부 레코드({ v: [...], m: { _: [...] } }) 또는 레코드 배열을 JSON 객체로 변환
 	 * @param {object|Array} arr - 단일 레코드 또는 레코드 배열
-	 * @param {boolean} includeMeta - __ng 메타 포함 여부 (기본: false, 순수 JSON)
+	 * @param {boolean} includeMeta - 메타(m) 포함 여부 (기본: false, 순수 JSON)
+	 * @param {boolean} includeDeleted - 삭제 상태(DELETE) 레코드 포함 여부 (기본: false)
 	 */
-	toJson = (arr, includeMeta = false) => {
+	toJson = (arr, includeMeta = false, includeDeleted = false) => {
 		if (!arr) return arr;
 
 		const isSingle = !Array.isArray(arr);
@@ -433,16 +394,24 @@ export class ngData {
 		const fields = this.#host.fields.get();
 
 		const result = targetArr
-			.filter(o => o && !o.__ng?.deleted)
+			.filter(o => o && (includeDeleted || o.m?._?.[NINE_TABLE.META.INDEX.ROW_STATE] !== NINE_TABLE.ROW_STATE.DELETE))
 			.map(o => {
 				const obj = {};
 				for (let i = 0; i < fields.length; i++) {
 					const colnm = fields[i];
 					obj[colnm] = o.v ? o.v[i] : o[colnm];
 				}
-				if (includeMeta && o.__ng) {
-					obj.__ng = o.__ng;
+
+				if (includeMeta && o.m?._) {
+					const metaArr = o.m._;
+					obj.meta = {
+						rowId: metaArr[NINE_TABLE.META.INDEX.ROWID],
+						rowState: metaArr[NINE_TABLE.META.INDEX.ROW_STATE],
+						//filter: Array.isArray(metaArr[META_IDX.FILTER]) ? metaArr[META_IDX.FILTER].slice() : metaArr[META_IDX.FILTER],
+						//group: Array.isArray(metaArr[META_IDX.GROUP]) ? metaArr[META_IDX.GROUP].slice() : metaArr[META_IDX.GROUP],
+					};
 				}
+
 				return obj;
 			});
 
@@ -512,168 +481,129 @@ export class ngData {
 	}
 
 
-	add = (dataSource, updateState = true, invalidate = true) => {
-
-		/**
-		const totalStart = performance.now();
-
-		const result = {
-			rows: 0,
-			json2Array: 0,
-			defaultInsert: 0,
-			concat: 0,
-			count: 0,
-			updateState: 0,
-			invalidate: 0,
-			dispatchEvent: 0,
-			total: 0
-		};
-		*/
-		//let t;
-
-		// 1. 데이터 기본값 처리
+	/**
+	 * 단일 객체/객체 배열 또는 2차원 배열을 추가합니다.
+	 * @param {object|Array<object>|Array<Array<*>>} dataSource
+	 * @param {boolean} [updateState=true] - true면 INSERT, false면 EMPTY
+	 * @param {boolean} [invalidate=true] - 화면 갱신 여부
+	 * @param {object} [options] - { copy: false } (2차원 배열일 때 행 배열 복사 여부)
+	 */
+	add = (dataSource, updateState = true, invalidate = true, options = {}) => {
 		if (dataSource === undefined) {
-			dataSource = {};
+			return -1;
 		}
 
-		// 2. JSON -> 내부 배열 변환
-		//t = performance.now();
+		const { copy = false, count = 0, defaults = null } = options || {};
+		const ROWID_IDX = NINE_TABLE.META.INDEX.ROWID;
+		const rowState = updateState
+			? NINE_TABLE.ROW_STATE.INSERT
+			: NINE_TABLE.ROW_STATE.EMPTY;
 
-		const arr = this.#json2Array(dataSource);
+		const isArrayDS = Array.isArray(dataSource);
+		const isRepeatEmpty = isArrayDS && dataSource.length === 0 && count > 0;
+		if (isArrayDS && dataSource.length === 0 && !isRepeatEmpty) {
+			return -1;
+		}
 
-		//result.json2Array = performance.now() - t;
-		//result.rows = arr.length;
-
-
-		// 3. 메타데이터 생성
-		//t = performance.now();
-
-		const processedArr = this.#defaultInsert(arr);
-
-		//result.defaultInsert = performance.now() - t;
-
-
-		// 4. rawRecords에 데이터 추가
-		//t = performance.now();
-
-		/**
-		this.#parent.rawRecords =
-			this.#parent.rawRecords.concat(processedArr);
-		*/
-
-		// 4. rawRecords에 데이터 추가
 		const current = this.#parent.rawRecords;
+		const hasCurrent = Array.isArray(current) && current.length > 0;
+		const baseLen = hasCurrent ? current.length : 0;
 
-		if (!current || current.length === 0) {
-			// set()의 clear() 직후 등 빈 상태면 복사 없이 바로 대입 (O(1))
-			this.#parent.rawRecords = processedArr;
-		} else {
-			// 기존 데이터가 있으면 배열 전체를 복제하지 않고 끝에 이어 붙임
-			const baseLen = current.length;
-			const addLen = processedArr.length;
-			current.length = baseLen + addLen;
+		let addLen = 0;
+		let firstRowId = 0;
+
+		if (isRepeatEmpty) {
+			// [Fast Path - Repeat] 빈 배열 + count: 행 배열 생성/복제 생략
+			addLen = count;
+			const target = hasCurrent ? current : new Array(addLen);
+			if (hasCurrent) target.length = baseLen + addLen;
+
+			const baseRow = Array.isArray(defaults) ? defaults : [];
 			for (let i = 0; i < addLen; i++) {
-				current[baseLen + i] = processedArr[i];
+				const id = this.nextId;
+				if (i === 0) firstRowId = id;
+				target[baseLen + i] = {
+					v: copy ? baseRow.slice() : baseRow,
+					m: { _: [id, rowState, [], []] }
+				};
+			}
+
+			if (!hasCurrent) this.#parent.rawRecords = target;
+		} else {
+			const is2DArray =
+				isArrayDS &&
+				(Array.isArray(dataSource[0]) || dataSource[0] === undefined);
+
+			if (is2DArray) {
+				// [Fast Path] 2차원 배열: #json2Array, new Function, #defaultInsert 이중 순회 생략
+				addLen = dataSource.length;
+				const target = hasCurrent ? current : new Array(addLen);
+				if (hasCurrent) target.length = baseLen + addLen;
+
+				if (copy) {
+					for (let i = 0; i < addLen; i++) {
+						const row = dataSource[i];
+						const id = this.nextId;
+						if (i === 0) firstRowId = id;
+						target[baseLen + i] = {
+							v: Array.isArray(row) ? row.slice() : [],
+							m: { _: [id, rowState, [], []] }
+						};
+					}
+				} else {
+					for (let i = 0; i < addLen; i++) {
+						const row = dataSource[i];
+						const id = this.nextId;
+						if (i === 0) firstRowId = id;
+						target[baseLen + i] = {
+							v: Array.isArray(row) ? row : [],
+							m: { _: [id, rowState, [], []] }
+						};
+					}
+				}
+
+				if (!hasCurrent) this.#parent.rawRecords = target;
+			} else {
+				// [기존 경로] JSON 객체 또는 객체 배열
+				const arr = this.#json2Array(dataSource);
+				addLen = arr.length;
+				if (addLen === 0) return -1;
+
+				for (let i = 0; i < addLen; i++) {
+					const id = this.nextId;
+					if (i === 0) firstRowId = id;
+					arr[i].m = { _: [id, rowState, [], []] };
+				}
+
+				if (!hasCurrent) {
+					this.#parent.rawRecords = arr;
+				} else {
+					current.length = baseLen + addLen;
+					for (let i = 0; i < addLen; i++) {
+						current[baseLen + i] = arr[i];
+					}
+				}
 			}
 		}
 
-		//result.concat = performance.now() - t;
-
-
-		// 5. 유효 레코드 수 계산
-		//t = performance.now();
-
-		this.#cacheCount += processedArr.length;
-
-		const row = this.count() - 1;
-
-		//result.count = performance.now() - t;
-
-
-		// 6. INSERT 상태 변경
-		//t = performance.now();
-
-		if (updateState) {
-			processedArr.forEach(record => {
-				record.m._[
-					NINE_TABLE.META.INDEX.ROW_STATE
-				] = NINE_TABLE.ROW_STATE.INSERT;
-			});
-		}
-
-		//result.updateState = performance.now() - t;
-
-
-		// 7. 화면 갱신 요청
-		//t = performance.now();
+		this.#cacheCount += addLen;
+		this.#rowIndexDirty = true;
 
 		if (invalidate) {
 			this.#invalidate();
 		}
-
-
-		//result.invalidate = performance.now() - t;
-
-
-		// 8. ROW_ADDED 이벤트 발생
-		//t = performance.now();
 
 		this.#host.dispatchEvent(
 			new CustomEvent(NINE_TABLE.EVENT.ROW_ADDED, {
 				bubbles: true,
 				detail: {
 					target: this.#host,
-					rowid: processedArr.length > 0
-						? processedArr[0].m._[
-							NINE_TABLE.META.INDEX.ROWID
-						]
-						: null
+					rowid: firstRowId
 				}
 			})
 		);
 
-		//result.dispatchEvent = performance.now() - t;
-
-
-		// 9. 전체 실행 시간
-		//result.total = performance.now() - totalStart;
-
-		/**
-		// 10. 측정 결과 출력
-		console.group(
-			`[NineTable ADD] ${result.rows.toLocaleString()} rows`
-		);
-
-		console.table({
-			"JSON → Array": {
-				ms: result.json2Array.toFixed(3)
-			},
-			"Default Insert": {
-				ms: result.defaultInsert.toFixed(3)
-			},
-			"Array Concat": {
-				ms: result.concat.toFixed(3)
-			},
-			"Count": {
-				ms: result.count.toFixed(3)
-			},
-			"Update State": {
-				ms: result.updateState.toFixed(3)
-			},
-			"Invalidate": {
-				ms: result.invalidate.toFixed(3)
-			},
-			"Dispatch Event": {
-				ms: result.dispatchEvent.toFixed(3)
-			},
-			"TOTAL": {
-				ms: result.total.toFixed(3)
-			}
-		});
-
-		console.groupEnd();
-		*/
-		return row;
+		return this.count() - 1;
 	};
 
 
@@ -688,6 +618,7 @@ export class ngData {
 		if (targetIndex === -1) {
 			targetIndex = this.#parent.rawRecords.length;
 		}
+		//trace.log(dataSource);
 		/**
 		if (rowid !== undefined && rowid !== null) {
 			targetIndex = this.#parent.rawRecords.findIndex(record => {
@@ -726,16 +657,16 @@ export class ngData {
 		return processedArr[0].m._[NINE_TABLE.META.INDEX.ROWID]; // 삽입된 실제 배열 인덱스 반환
 	};
 
-	remove = (v) => {
-		const rawList = Array.isArray(v) ? v : [parseInt(v, 10)];
+	copy = (v, updateState = true, invalidate = true) => {
+		const rawList = Array.isArray(v) ? v : [v];
 		if (rawList.length === 0) return 0;
 
 		const ROWID_IDX = NINE_TABLE.META.INDEX.ROWID;
 		const STATE_IDX = NINE_TABLE.META.INDEX.ROW_STATE;
-		const INSERT_STATE = NINE_TABLE.ROW_STATE.INSERT;
 		const DELETE_STATE = NINE_TABLE.ROW_STATE.DELETE;
+		const INSERT_STATE = NINE_TABLE.ROW_STATE.INSERT;
 
-		// 1. 삭제 대상 rowid Set (O(U))
+		// 1. 복사 대상 rowid Set
 		const targetIds = new Set();
 		for (let i = 0; i < rawList.length; i++) {
 			const id = parseInt(rawList[i], 10);
@@ -743,51 +674,116 @@ export class ngData {
 		}
 		if (targetIds.size === 0) return 0;
 
-		const records = this.#parent.rawRecords;
-		const nextRecords = [];
-		let removedCount = 0;
-		let needsCompact = false;
+		const records = this.#parent.rawRecords || [];
+		const copied = [];
 
-		// 2. rawRecords 전체를 딱 1번만 순회 (O(N))
+		// 2. 원본 레코드 순회하며 복제본 생성
 		for (let i = 0; i < records.length; i++) {
 			const record = records[i];
 			const meta = record?.m?._;
-			if (!meta) {
-				nextRecords.push(record);
-				continue;
+			if (!meta) continue;
+			if (meta[STATE_IDX] === DELETE_STATE) continue;
+			if (!targetIds.has(meta[ROWID_IDX])) continue;
+
+			const newRowid = this.nextId;
+			const newMeta = this.#getDefaultMeta(newRowid);
+			newMeta._[STATE_IDX] = updateState ? INSERT_STATE : NINE_TABLE.ROW_STATE.EMPTY;
+
+			copied.push({
+				v: record.v.slice(),
+				m: newMeta
+			});
+		}
+
+		if (copied.length === 0) return 0;
+
+		// 3. rawRecords 끝에 이어 붙이기 (복제 없이 in-place 확장)
+		const baseLen = records.length;
+		records.length = baseLen + copied.length;
+		for (let i = 0; i < copied.length; i++) {
+			records[baseLen + i] = copied[i];
+		}
+
+		this.#cacheCount += copied.length;
+		this.#rowIndexDirty = true;
+
+		if (invalidate) {
+			this.#invalidate();
+		}
+
+		this.#host.dispatchEvent(new CustomEvent(NINE_TABLE.EVENT.ROW_ADDED, {
+			bubbles: true,
+			detail: {
+				target: this.#host,
+				rowid: copied[0].m._[ROWID_IDX]
 			}
+		}));
+
+		return copied.length;
+	};
+
+	remove = (v) => {
+		const rawList = Array.isArray(v) ? v : [v];
+		if (rawList.length === 0) return 0;
+
+		const ROWID_IDX = NINE_TABLE.META.INDEX.ROWID;
+		const STATE_IDX = NINE_TABLE.META.INDEX.ROW_STATE;
+		const INSERT_STATE = NINE_TABLE.ROW_STATE.INSERT;
+		const DELETE_STATE = NINE_TABLE.ROW_STATE.DELETE;
+
+		const targetIds = new Set();
+		for (let i = 0; i < rawList.length; i++) {
+			const id = typeof rawList[i] === "number" ? rawList[i] : parseInt(rawList[i], 10);
+			if (!Number.isNaN(id)) targetIds.add(id);
+		}
+		if (targetIds.size === 0) return 0;
+
+		const records = this.#parent.rawRecords;
+		const len = records.length;
+		let removedCount = 0;
+		let hasInsertedMatch = false;
+
+		// 1차 패스: 마킹 및 INSERT 삭제 여부만 확인 (배열 복사 없음)
+		for (let i = 0; i < len; i++) {
+			const meta = records[i]?.m?._;
+			if (!meta) continue;
 
 			const rowid = meta[ROWID_IDX];
-			if (!targetIds.has(rowid)) {
-				nextRecords.push(record);
-				continue;
-			}
+			if (!targetIds.has(rowid)) continue;
 
 			const state = meta[STATE_IDX];
 			if (state === INSERT_STATE) {
-				// INSERT 상태는 배열에서 물리 제거
-				needsCompact = true;
+				hasInsertedMatch = true;
 				removedCount++;
-			} else {
-				if (state !== DELETE_STATE) {
-					meta[STATE_IDX] = DELETE_STATE;
-					removedCount++;
-				}
-				nextRecords.push(record);
+			} else if (state !== DELETE_STATE) {
+				meta[STATE_IDX] = DELETE_STATE;
+				removedCount++;
 			}
 		}
 
-		if (needsCompact) {
+		if (removedCount === 0) return 0;
+
+		// 2차 패스: INSERT 행이 실제로 지워졌을 때만 compact 배열 생성
+		if (hasInsertedMatch) {
+			const nextRecords = [];
+			for (let i = 0; i < len; i++) {
+				const record = records[i];
+				const meta = record?.m?._;
+				if (meta && meta[STATE_IDX] === INSERT_STATE && targetIds.has(meta[ROWID_IDX])) {
+					continue;
+				}
+				nextRecords.push(record);
+			}
 			this.#parent.rawRecords = nextRecords;
 		}
 
-		this.#rowIndexDirty = true; // update()용 인덱스 맵을 쓰고 있다면 같이 무효화
+		this.#rowIndexDirty = true;
 		this.#resetCount();
 		this.#invalidate();
 
 		this.#host.dispatchEvent(new CustomEvent(NINE_TABLE.EVENT.ROW_REMOVED, {
 			bubbles: true,
-			detail: { target: this.#host, rowid: rawList[0] ?? null }
+			detail: { target: this.#host, rowId: targetIds.values().next().value ?? null }
 		}));
 
 		return removedCount;
@@ -829,28 +825,28 @@ export class ngData {
 		const INSERT_STATE = NINE_TABLE.ROW_STATE.INSERT;
 		const UPDATE_STATE = NINE_TABLE.ROW_STATE.UPDATE;
 
-		// 1. rowid 기준 병합 (중복이 없을 때도 불필요한 객체 복사 최소화)
+		// 1. rowId 기준 병합 (중복이 없을 때도 불필요한 객체 복사 최소화)
 		const updateMap = new Map();
 		for (let i = 0; i < updates.length; i++) {
 			const item = updates[i];
-			if (item == null || item.rowid == null) continue;
+			if (item == null || item.rowId == null) continue;
 
-			const rowid = Number(item.rowid);
-			if (!Number.isInteger(rowid)) continue;
+			const rowId = Number(item.rowId);
+			if (!Number.isInteger(rowId)) continue;
 
-			const prev = updateMap.get(rowid);
+			const prev = updateMap.get(rowId);
 			if (!prev) {
-				updateMap.set(rowid, item);
+				updateMap.set(rowId, item);
 			} else {
-				updateMap.set(rowid, Object.assign(prev, item));
+				updateMap.set(rowId, Object.assign(prev, item));
 			}
 		}
 
 		let updatedCount = 0;
 
 		// 2. 대상 레코드만 직접 조회 (O(U) vs 기존 O(N))
-		for (const [rowid, patch] of updateMap.entries()) {
-			const record = this.#rowIndexById.get(rowid);
+		for (const [rowId, patch] of updateMap.entries()) {
+			const record = this.#rowIndexById.get(rowId);
 			const meta = record?.m?._;
 			if (!record || !meta) continue;
 
@@ -890,8 +886,7 @@ export class ngData {
 	setValue = (rowid, colnm, value, updateState = true) => {
 
 		rowid = parseInt(rowid, 10);
-		const fields = this.#host.fields.get();
-		const COL_IDX = fields.indexOf(colnm);
+		const COL_IDX = this.#host.fields.indexOf(colnm);
 		if (COL_IDX < 0) return;
 
 		const index = this.#getIndexFromRow(rowid);

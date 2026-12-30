@@ -1,23 +1,300 @@
 import { GROUP_IDX } from "@/data/Grouping.js";
 
 export class CellRenderScheduler {
+
     #sheet;
     #host;
+    #debug;
+
     #generation = 0;
     #scrollEndTimer = null;
 
-    constructor(sheet) {
+    #cachedColWidths = null;
+    #cachedColOffsets = null;
+    #lastHorizontalRange = null;
+    #hViewport = null;
+
+    #pendingRows = new Map();
+    #renderFrame = null;
+    #columnPerf = null;
+
+    constructor(sheet, debug = false) {
         this.#sheet = sheet;
         this.#host = sheet.getRootNode().host;
+        this.#debug = debug;
+
+        if (debug) this.#initPerf();
     }
+
+    get debug() {
+        return this.#debug;
+    }
+
+    set debug(enabled) {
+        this.#debug = Boolean(enabled);
+
+        if (this.#debug && !this.#columnPerf) {
+            this.#initPerf();
+        }
+    }
+
+    #initPerf() {
+        this.#columnPerf = {
+            widths: { calls: 0, cacheHits: 0, total: 0, max: 0 },
+            offsets: { calls: 0, cacheHits: 0, total: 0, max: 0 },
+            range: { calls: 0, total: 0, max: 0 },
+            refreshLeft: { calls: 0, cells: 0, total: 0, max: 0 },
+            refreshBody: { calls: 0, cells: 0, total: 0, max: 0 },
+            refreshRight: { calls: 0, cells: 0, total: 0, max: 0 }
+        };
+    }
+
+    #recordColumnPerf(name, elapsed, cacheHit = false, cells = 0) {
+        if (!this.#debug || !this.#columnPerf) return;
+
+        const p = this.#columnPerf[name];
+        if (!p) return;
+
+        p.calls++;
+        p.total += elapsed;
+        p.max = Math.max(p.max, elapsed);
+
+        if (cacheHit && 'cacheHits' in p) p.cacheHits++;
+        if ('cells' in p) p.cells += cells;
+    }
+
+    printColumnPerformance = () => {
+        if (!this.#debug || !this.#columnPerf) return;
+
+        const result = {};
+
+        for (const [name, p] of Object.entries(this.#columnPerf)) {
+            result[name] = {
+                calls: p.calls,
+                cacheHits: p.cacheHits ?? '-',
+                cells: p.cells ?? '-',
+                totalMs: +p.total.toFixed(3),
+                avgMs: p.calls ? +(p.total / p.calls).toFixed(4) : 0,
+                maxMs: +p.max.toFixed(3)
+            };
+        }
+
+        console.table(result);
+
+        for (const p of Object.values(this.#columnPerf)) {
+            p.calls = 0;
+            p.total = 0;
+            p.max = 0;
+
+            if ('cacheHits' in p) p.cacheHits = 0;
+            if ('cells' in p) p.cells = 0;
+        }
+    };
 
     nextGeneration() {
         return ++this.#generation;
     }
 
+    invalidateColWidths = () => {
+        this.#cachedColWidths = null;
+        this.#cachedColOffsets = null;
+        this.#lastHorizontalRange = null;
+    };
+
+    #scheduleRow($tr, isBodySection, range = null, section = null) {
+        this.#pendingRows.set($tr, {
+            isBodySection,
+            range,
+            section
+        });
+
+        if (this.#renderFrame !== null) return;
+
+        this.#renderFrame = requestAnimationFrame(() => {
+            this.#renderFrame = null;
+
+            const pending = this.#pendingRows;
+            this.#pendingRows = new Map();
+
+            for (const [$tr, options] of pending) {
+                if (!$tr.isConnected) continue;
+                if ($tr.classList.contains('hidden')) continue;
+
+                this.refreshTr(
+                    $tr,
+                    options.isBodySection,
+                    options.range,
+                    options.section
+                );
+            }
+        });
+    }
+
+    #getBodyColWidths = () => {
+        const t0 = this.#debug ? performance.now() : 0;
+
+        if (this.#cachedColWidths) {
+            if (this.#debug) {
+                this.#recordColumnPerf(
+                    'widths',
+                    performance.now() - t0,
+                    true
+                );
+            }
+
+            return this.#cachedColWidths;
+        }
+
+        const bodyTable = this.#sheet.querySelector(
+            '.ng-sheet-body .ng-container-body table'
+        );
+
+        if (!bodyTable) return null;
+
+        const cols = bodyTable.querySelectorAll('colgroup col');
+
+        if (cols.length > 0) {
+            const widths = new Array(cols.length);
+
+            for (let i = 0; i < cols.length; i++) {
+                const col = cols[i];
+
+                widths[i] =
+                    parseFloat(col.style.width) ||
+                    parseFloat(col.getAttribute('width')) ||
+                    col.offsetWidth ||
+                    100;
+            }
+
+            this.#cachedColWidths = widths;
+
+            if (this.#debug) {
+                this.#recordColumnPerf(
+                    'widths',
+                    performance.now() - t0
+                );
+            }
+
+            return widths;
+        }
+
+        const firstTr =
+            this.#sheet.elements.body?.tbody?.body?.trs?.[0];
+
+        if (!firstTr?.cells?.length) return null;
+
+        const widths = new Array(firstTr.cells.length);
+
+        for (let i = 0; i < firstTr.cells.length; i++) {
+            widths[i] = firstTr.cells[i].offsetWidth || 100;
+        }
+
+        this.#cachedColWidths = widths;
+
+        if (this.#debug) {
+            this.#recordColumnPerf(
+                'widths',
+                performance.now() - t0
+            );
+        }
+
+        return widths;
+    };
+
+    #getColOffsets = () => {
+        const t0 = this.#debug ? performance.now() : 0;
+
+        if (this.#cachedColOffsets) {
+            if (this.#debug) {
+                this.#recordColumnPerf(
+                    'offsets',
+                    performance.now() - t0,
+                    true
+                );
+            }
+
+            return this.#cachedColOffsets;
+        }
+
+        const widths = this.#getBodyColWidths();
+        if (!widths) return null;
+
+        const offsets = new Float64Array(widths.length + 1);
+
+        for (let i = 0; i < widths.length; i++) {
+            offsets[i + 1] = offsets[i] + widths[i];
+        }
+
+        this.#cachedColOffsets = offsets;
+
+        if (this.#debug) {
+            this.#recordColumnPerf(
+                'offsets',
+                performance.now() - t0
+            );
+        }
+
+        return offsets;
+    };
+
+    #findColumnIndex = (offsets, position) => {
+        let low = 0;
+        let high = offsets.length - 2;
+
+        while (low < high) {
+            const mid = (low + high) >>> 1;
+
+            if (offsets[mid + 1] <= position) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+
+        return low;
+    };
+
+    getVisibleColRange = (bufferCols = 2) => {
+        const t0 = this.#debug ? performance.now() : 0;
+
+        const viewport = this.#hViewport ||
+            (this.#hViewport = this.#sheet.querySelector('.ng-container-body'));
+
+        const offsets = this.#getColOffsets();
+
+        if (!viewport || !offsets || offsets.length <= 1) {
+            return null;
+        }
+
+        const scrollLeft = viewport.scrollLeft;
+        const viewRight = scrollLeft + viewport.clientWidth;
+        const totalCols = offsets.length - 1;
+
+        const start = Math.max(
+            0,
+            this.#findColumnIndex(offsets, scrollLeft) - bufferCols
+        );
+
+        const end = Math.min(
+            totalCols - 1,
+            this.#findColumnIndex(offsets, viewRight) + bufferCols
+        );
+
+        if (this.#debug) {
+            this.#recordColumnPerf(
+                'range',
+                performance.now() - t0
+            );
+        }
+
+        return { start, end };
+    };
+
     scheduleIdleSync(delay = 150) {
         clearTimeout(this.#scrollEndTimer);
+
         this.#scrollEndTimer = setTimeout(() => {
+            this.#scrollEndTimer = null;
             this.syncAllVisibleCells();
         }, delay);
     }
@@ -31,118 +308,270 @@ export class CellRenderScheduler {
             this.#sheet.elements.right?.tbody?.body
         ];
 
+        const sections = [
+            'refreshLeft',
+            'refreshBody',
+            'refreshRight'
+        ];
+
+        const bodyRange = this.getVisibleColRange();
+
         for (let b = 0; b < bodies.length; b++) {
             const trs = bodies[b]?.trs;
             if (!trs) continue;
 
-            for (let i = 0; i < trs.length; i++) {
-                const $tr = trs[i];
-                if ($tr.style.display === 'none' || !$tr.data) continue;
-                this.refreshTr($tr);
+            const isBodySection = b === 1;
+            const range = isBodySection ? bodyRange : null;
+
+            for (const tr of trs) {
+                if (tr.classList.contains('hidden') || !tr.data) {
+                    continue;
+                }
+
+                this.refreshTr(
+                    tr,
+                    isBodySection,
+                    range,
+                    sections[b]
+                );
             }
         }
     }
 
-    refreshTr($tr) {
-        const cells = $tr.cells;
-        const index = $tr.dataset.index;
-        const row = $tr.dataset.row;
+    refreshHorizontal = () => {
+        const trs = this.#sheet.elements.body?.tbody?.body?.trs;
+        if (!trs) return;
 
-        for (let i = 0; i < cells.length; i++) {
-            const $cell = cells[i];
-            $cell.dataset.index = index;
-            $cell.dataset.row = row;
-            this.#getCellCustomComp($cell)?.refresh?.();
-        }
-    }
+        const range = this.getVisibleColRange();
+        if (!range) return;
 
-    bindRow($tr, record, rowid, dataIndex, generation, isAsync = true) {
-        const matrixRow = (dataIndex * this.#sheet.template.length) + (parseInt($tr.dataset.subrow, 10) || 0);
+        const prev = this.#lastHorizontalRange;
 
-        $tr.dataset.index = dataIndex;
-        $tr.dataset.row = rowid;
-        $tr.dataset.matrixRow = matrixRow;
-        $tr.data = record;
-
-        if (!isAsync) {
-            if (generation === this.#generation) {
-                this.refreshTr($tr);
-            }
+        if (
+            prev &&
+            prev.start === range.start &&
+            prev.end === range.end
+        ) {
             return;
         }
 
-        setTimeout(() => {
-            if (generation === this.#generation) {
-                this.refreshTr($tr);
-            }
-        }, 0);
-    }
+        this.#lastHorizontalRange = { ...range };
 
-    bindTreeRow($tr, treeNodeItem, rowid, dataIndex, generation = 0, isAsync = true) {
-        const subRowIndex = parseInt($tr.dataset.subrow, 10) || 0;
-        const matrixRow = (dataIndex * this.#sheet.template.length) + subRowIndex;
+        for (const tr of trs) {
+            if (tr.classList.contains('hidden') || !tr.data) {
+                continue;
+            }
+
+            this.refreshTr(tr, true, range, 'refreshBody');
+        }
+    };
+
+    refreshTr = (
+        $tr,
+        isBodySection = false,
+        precomputedRange = null,
+        section = null
+    ) => {
+        const t0 = this.#debug ? performance.now() : 0;
+
+        const cells = $tr.cells;
+        if (!cells || cells.length === 0) return;
+
+        const index = $tr.dataset.index;
+        const row = $tr.dataset.row;
+
+        let start = 0;
+        let end = cells.length - 1;
+
+        if (isBodySection) {
+            const range = precomputedRange || this.getVisibleColRange();
+
+            if (!range) return;
+
+            start = Math.min(
+                cells.length - 1,
+                Math.max(0, range.start)
+            );
+
+            end = Math.min(
+                cells.length - 1,
+                Math.max(start, range.end)
+            );
+        }
+
+        for (let i = start; i <= end; i++) {
+            const cell = cells[i];
+            if (!cell) continue;
+
+            cell.dataset.index = index;
+            cell.dataset.row = row;
+
+            this.#getCellCustomComp(cell)?.refresh?.();
+        }
+
+        if (this.#debug) {
+            const perfSection = section ||
+                (isBodySection
+                    ? 'refreshBody'
+                    : ($tr.parentElement?.closest?.('.ng-container-right')
+                        ? 'refreshRight'
+                        : 'refreshLeft'));
+
+            this.#recordColumnPerf(
+                perfSection,
+                performance.now() - t0,
+                false,
+                end - start + 1
+            );
+        }
+    };
+
+    bindRow(
+        $tr,
+        record,
+        rowid,
+        dataIndex,
+        generation,
+        isAsync = false,
+        precomputedRange = null,
+        section = null
+    ) {
+        const matrixRow =
+            dataIndex * this.#sheet.template.length +
+            (parseInt($tr.dataset.subrow, 10) || 0);
+
+        const isBodySection =
+            section === 'refreshBody' ||
+            precomputedRange !== null;
 
         $tr.dataset.index = dataIndex;
         $tr.dataset.row = rowid;
         $tr.dataset.matrixRow = matrixRow;
+        //$tr.data = record;
+        $tr.data = this.#host.data.toJson(record, true);
 
-        // 트리 노드 메타 정보 및 실제 레코드 연결
-        $tr.data = treeNodeItem.record;
+        if (generation !== this.#generation) return;
+
+        if (!isAsync) {
+            this.refreshTr(
+                $tr,
+                isBodySection,
+                precomputedRange,
+                section
+            );
+            return;
+        }
+
+        this.#scheduleRow(
+            $tr,
+            isBodySection,
+            precomputedRange,
+            section
+        );
+    }
+
+    bindTreeRow(
+        $tr,
+        treeNodeItem,
+        rowid,
+        dataIndex,
+        generation = 0,
+        isAsync = false,
+        precomputedRange = null,
+        section = null
+    ) {
+        const subRowIndex =
+            parseInt($tr.dataset.subrow, 10) || 0;
+
+        const matrixRow =
+            dataIndex * this.#sheet.template.length + subRowIndex;
+
+        const isBodySection =
+            section === 'refreshBody' ||
+            precomputedRange !== null;
+
+        $tr.dataset.index = dataIndex;
+        $tr.dataset.row = rowid;
+        $tr.dataset.matrixRow = matrixRow;
+        //$tr.data = treeNodeItem.record;
+        $tr.data = this.#host.data.toJson(treeNodeItem.record, true);
+
         $tr.dataset.nodeId = treeNodeItem.nodeId;
         $tr.dataset.depth = treeNodeItem.depth;
         $tr.dataset.hasChildren = treeNodeItem.hasChildren;
 
+        if (generation !== this.#generation) return;
+
         if (!isAsync) {
-            this.refreshTr($tr);
+            this.refreshTr(
+                $tr,
+                isBodySection,
+                precomputedRange,
+                section
+            );
             return;
         }
 
-        setTimeout(() => {
-            if (generation === this.#generation) {
-                this.refreshTr($tr);
-            }
-        }, 0);
+        this.#scheduleRow(
+            $tr,
+            isBodySection,
+            precomputedRange,
+            section
+        );
     }
 
-    bindGroupRow($tr, allRecords, groupRecord, virtualIndex, generation = 0, isAsync = true) {
-        const subRowIndex = parseInt($tr.dataset.subrow, 10) || 0;
-        const matrixRow = (virtualIndex * this.#sheet.template.length) + subRowIndex;
+    bindGroupRow(
+        $tr,
+        allRecords,
+        groupRecord,
+        virtualIndex,
+        generation = 0,
+        isAsync = false,
+        precomputedRange = null,
+        section = null
+    ) {
+        const subRowIndex =
+            parseInt($tr.dataset.subrow, 10) || 0;
 
-        const indices = groupRecord[GROUP_IDX.CHILDREN];
-        const childrenRecords = indices ? indices.map(idx => allRecords[idx]).filter(Boolean) : [];
+        const matrixRow =
+            virtualIndex * this.#sheet.template.length + subRowIndex;
+
+        const isBodySection =
+            section === 'refreshBody' ||
+            precomputedRange !== null;
+
+        const indices = groupRecord?.[GROUP_IDX.CHILDREN];
+
+        const childrenRecords = indices && allRecords
+            ? indices.map(idx => allRecords[idx]).filter(Boolean)
+            : [];
 
         $tr.dataset.virtualIndex = virtualIndex;
         $tr.dataset.index = virtualIndex;
         $tr.dataset.row = '';
         $tr.dataset.matrixRow = matrixRow;
-        $tr.data = childrenRecords;
-        $tr.dataset.groupId = groupRecord[GROUP_IDX.ID];
+        //$tr.data = childrenRecords;
+        $tr.data = this.#host.data.toJson(childrenRecords, true);
+        $tr.dataset.groupId = groupRecord?.[GROUP_IDX.ID];
 
-        const updateCells = () => {
-            const cells = $tr.cells;
-            for (let i = 0; i < cells.length; i++) {
-                const $cell = cells[i];
-                $cell.dataset.index = virtualIndex;
-                $cell.dataset.row = virtualIndex;
-                this.#getCellCustomComp($cell)?.refresh?.();
-            }
-        };
+        if (generation !== this.#generation) return;
 
         if (!isAsync) {
-            updateCells();
+            this.refreshTr(
+                $tr,
+                isBodySection,
+                precomputedRange,
+                section
+            );
             return;
         }
 
-        setTimeout(() => {
-            if (generation === this.#generation) {
-                updateCells();
-            }
-        }, 0);
-    }
-
-    destroy() {
-        clearTimeout(this.#scrollEndTimer);
-        this.#scrollEndTimer = null;
+        this.#scheduleRow(
+            $tr,
+            isBodySection,
+            precomputedRange,
+            section
+        );
     }
 
     #getCellCustomComp($cell) {
@@ -152,15 +581,37 @@ export class CellRenderScheduler {
 
         let found = null;
         const children = $cell.children;
+
         for (let i = 0; i < children.length; i++) {
-            const $el = children[i];
-            if ($el.tagName.toLowerCase().startsWith('cell-') && typeof $el.refresh === 'function') {
-                found = $el;
+            const el = children[i];
+
+            if (
+                el.tagName.toLowerCase().startsWith('cell-') &&
+                typeof el.refresh === 'function'
+            ) {
+                found = el;
                 break;
             }
         }
 
         $cell._customComp = found;
         return found;
+    }
+
+    destroy() {
+        clearTimeout(this.#scrollEndTimer);
+        this.#scrollEndTimer = null;
+
+        this.#cachedColWidths = null;
+        this.#cachedColOffsets = null;
+        this.#lastHorizontalRange = null;
+        this.#hViewport = null;
+
+        if (this.#renderFrame !== null) {
+            cancelAnimationFrame(this.#renderFrame);
+            this.#renderFrame = null;
+        }
+
+        this.#pendingRows.clear();
     }
 }

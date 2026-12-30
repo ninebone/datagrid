@@ -29,7 +29,7 @@ export class CellComboPanel extends HTMLElement {
 
 		const activeColumnCount = this.#parent.items.length || 1;
 
-		this.#sheet.source.table.querySelectorAll('colgroup col, tbody td').forEach(($el, idx) => {
+		this.#sheet.source.table?.querySelectorAll('colgroup col, tbody td').forEach(($el, idx) => {
 			const col = parseInt($el.dataset.col, 10);
 			if (col >= 2) {
 				$el.style.display = (col - 2 >= activeColumnCount) ? 'none' : '';
@@ -57,12 +57,10 @@ export class CellComboPanel extends HTMLElement {
 					}
 				});
 
-				const fields = this.#grd.fields.get();
-
 				if (this.#parent.multi) {
 					const selectedKeys = this.#parent.value ? String(this.#parent.value).split(this.#parent.separator).map(s => s.trim()) : [];
-					const kIndex = fields.indexOf("k");
-					const chkIndex = fields.indexOf("CHK");
+					const kIndex = this.#grd.fields.indexOf("k");
+					const chkIndex = this.#grd.fields.indexOf("CHK");
 
 					this.#grd.data.getArray().forEach(record => {
 						record.v[chkIndex] = (selectedKeys.includes(String(record.v[kIndex]))) ? "Y" : "N";
@@ -75,7 +73,7 @@ export class CellComboPanel extends HTMLElement {
 					this.#selectRow(index);
 				} else {
 					const currentValue = this.#parent.value;
-					const kIndex = fields.indexOf("k");
+					const kIndex = this.#grd.fields.indexOf("k");
 					const index = this.#sheet.view.getArray().findIndex((record, idx) => {
 						return record.v[kIndex] === currentValue;
 					});
@@ -152,7 +150,7 @@ export class CellComboPanel extends HTMLElement {
 			items.push(this.#parent.valueName);
 		}
 
-		const formattedData = this.#parent.dataSource.map(item => {
+		const formattedData = this.#parent.dataSource?.map(item => {
 			const row = {
 				CHK: "N",
 				k: this.#parent.keyName && item[this.#parent.keyName] !== undefined ? item[this.#parent.keyName] : (item[0] !== undefined ? item[0] : "")
@@ -178,7 +176,10 @@ export class CellComboPanel extends HTMLElement {
 			const isDropDown = this.#isPanelBelow(parent);
 			const h = this.#calculatePanelHeight(parent, isDropDown, formattedData.length);
 			const l = this.#calculatePanelLeft(parent);
-			const t = isDropDown ? (btnRect.bottom - sheetRect.top) : (btnRect.top - sheetRect.top - h);
+			const gap = 2;
+			const t = isDropDown
+				? (btnRect.bottom - sheetRect.top) + gap
+				: (btnRect.top - sheetRect.top - h) - gap;
 
 			this.style.height = `${h}px`;
 			this.style.left = `${l}px`;
@@ -272,9 +273,8 @@ export class CellComboPanel extends HTMLElement {
 
 	#onOk = () => {
 
-		const fields = this.#grd.fields.get();
-		const kIndex = fields.indexOf("k");
-		const chkIndex = fields.indexOf("CHK");
+		const kIndex = this.#grd.fields.indexOf("k");
+		const chkIndex = this.#grd.fields.indexOf("CHK");
 
 		const arr = [];
 		this.#sheet.view.getArray().forEach(o => {
@@ -338,7 +338,7 @@ export class CellComboPanel extends HTMLElement {
 
 	#onSelectAll = (e) => {
 
-		const chkIdx = this.#grd.fields.get().indexOf("CHK");
+		const chkIdx = this.#grd.fields.indexOf("CHK");
 
 		this.#grd.data.getArray().forEach(record => {
 			record.v[chkIdx] = e.target.checked ? "Y" : "N";
@@ -355,10 +355,8 @@ export class CellComboPanel extends HTMLElement {
 			this.#sheet.filtering.clear();
 		} else {
 			const rawRecords = this.#grd.data.getArray();
-			const fields = this.#grd.fields.get();
-
 			const colnm = "tmp1";
-			const data2Idx = fields.indexOf(colnm);
+			const data2Idx = this.#grd.fields.indexOf(colnm);
 
 			let matchedValues = [];
 			rawRecords.forEach(record => {

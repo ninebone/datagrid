@@ -34,7 +34,7 @@ class CellRowIndicator extends CellElement {
         `;
 	}
 
-	refresh = () => {
+	onRefresh = (v) => {
 
 		if (!this.cell || !this.tr) return;
 
@@ -83,8 +83,8 @@ class CellRowIndicator extends CellElement {
 			this.#mainTarget.innerHTML = `${formattedNum}`;
 		}
 
-		const isSorted = this.sheet.querySelector("thead .asc,thead .desc") ? true : false;
-		const isFitered = this.sheet.querySelector("thead nine-table-filter-button.filtered") ? true : false;
+		const isSorted = false;//this.sheet.querySelector("thead .asc,thead .desc") ? true : false;
+		const isFitered = false;//this.sheet.querySelector("thead nine-table-filter-button.filtered") ? true : false;
 
 		this.#subTarget.innerHTML = this.row;
 		this.#subTarget.style.display = (isSorted || isFitered) ? "" : "none";

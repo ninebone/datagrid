@@ -22,5 +22,6 @@ export const NINE_TABLE = {
         ROW_REMOVED: "row-removed",
         CELL_BUTTON_CLICK:  "cell-button-click",
         CELL_LINK_CLICK:  "cell-link-click",
+        CELL_CHANGED:  "cell-changed",
     },
 };

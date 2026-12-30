@@ -8,7 +8,6 @@ export class NineTableVScrollBar extends HTMLElement {
     #dragging = false;
     #elements;
     #startY = 0;
-    #startScrollTop = 0;
     #startThumbTop = 0;
 
     constructor() {
@@ -49,7 +48,7 @@ export class NineTableVScrollBar extends HTMLElement {
 
     #getScaleInfo = () => {
         const viewRecords = this.#sheet.view.getArray();
-        const totalCount = viewRecords ? viewRecords.length : 0;
+        const totalCount = viewRecords.length;
 
         const scrollHolder = this.#sheet.elements.scrollHolder;
         let rawContentHeight = scrollHolder ? parseFloat(scrollHolder.style.height) || 0 : 0;
@@ -78,7 +77,6 @@ export class NineTableVScrollBar extends HTMLElement {
             rawContentHeight = totalCount * rowHeight;
         }
 
-
         const MAX_BROWSER_HEIGHT = 15000000;
         const useScaling = rawContentHeight > MAX_BROWSER_HEIGHT;
 
@@ -95,6 +93,7 @@ export class NineTableVScrollBar extends HTMLElement {
 
 
     refresh = () => {
+
         if (this.#dragging) return;
 
         if (!this.#sheet || !this.#sheet.elements || !this.#elements) return;
@@ -104,11 +103,9 @@ export class NineTableVScrollBar extends HTMLElement {
         const thumb = this.#elements.thumb;
         const { contentHeight } = this.#getScaleInfo();
 
-        const fixedHeight = (this.#sheet.querySelector('thead')?.offsetHeight || 0) +
-            (this.#sheet.querySelector('tfoot')?.offsetHeight || 0) +
-            (this.#sheet.querySelector('tbody.head')?.offsetHeight || 0);
+        const fixedHeight = this.#sheet.template.fixedHeight;
 
-        const bodyHeight = (this.#sheet.querySelector('.ng-sheet-body').offsetHeight || 0);
+        const bodyHeight = this.#sheet.elements.viewport.offsetHeight;
         const viewHeight = bodyHeight - fixedHeight;
 
         // 💡 hardcoded 방식 대신 #getScaleInfo()가 산출한 contentHeight를 기준(rawContentHeight 대체)으로 활용
@@ -131,6 +128,7 @@ export class NineTableVScrollBar extends HTMLElement {
 
         const currentScrollTop = body.scrollTop;
 
+
         // 💡 누락된 마이너스(-) 연산자 복구 및 viewHeight 기준 반영
         const maxScrollTop = Math.max(rawContentHeight - viewHeight, 1);
 
@@ -145,11 +143,13 @@ export class NineTableVScrollBar extends HTMLElement {
         if (thumbTop < 0) thumbTop = 0;
         if (thumbTop > maxThumbTop) thumbTop = maxThumbTop;
 
-        thumb.style.top = `${thumbTop}px`;
+        //requestAnimationFrame(() => {
+            thumb.style.top = `${thumbTop}px`;
 
-        this.#elements.top.disabled = (currentScrollTop <= 0);
-        // 💡 누락된 마이너스(-) 연산자 복구
-        this.#elements.bottom.disabled = (currentScrollTop >= maxScrollTop - 1);
+            this.#elements.top.disabled = (currentScrollTop <= 0);
+
+            this.#elements.bottom.disabled = (currentScrollTop >= maxScrollTop - 1);
+        //});
     };
 
     #onMouseUp = () => {
@@ -206,6 +206,7 @@ export class NineTableVScrollBar extends HTMLElement {
 
         // 뷰포트 스크롤 직접 지정 및 RowManager 갱신 유도
         body.scrollTop = targetScrollTop;
+//console.log(targetScrollTop);
         //this.#sheet.rowManager?.refresh(true);
 
         const currentScrollTop = body.scrollTop;
@@ -274,12 +275,12 @@ export class NineTableVScrollBar extends HTMLElement {
                 if (trs.length === 0) return;
 
                 // 2. 첫 번째 유효한(보이는) tr 찾기
-                const firstTr = trs.find(tr => tr.style.display !== 'none');
+                const firstTr = trs.find(tr => !tr.classList.contains("hidden"));
                 if (!firstTr) return;
 
                 const index = parseInt(firstTr.dataset.index, 10);
                 const sameIndexTrs = trs.filter(tr => {
-                    if (tr.style.display === 'none') return false;
+                    if (tr.classList.contains("hidden")) return false;
                     return tr.dataset.index === firstTr.dataset.index;
                 });
 

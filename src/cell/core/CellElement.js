@@ -1,14 +1,16 @@
 import { trace } from "@nopeer";
 import { BasicCellElement } from './BasicCellElement.js';
+import {NINE_TABLE} from "@";
 
 const exprCache = new Map();
 
-export class CellElement extends BasicCellElement {
+export class CellElement extends HTMLElement {
 	#host;
 	#sheet;
 	#tr;
 	#cell;
 	#attr;
+	#colIdx = null;
 
 	constructor() {
 		super();
@@ -24,8 +26,17 @@ export class CellElement extends BasicCellElement {
 	get tr() { return this.#tr; }
 	get attr() { return this.#attr; }
 
+	get colIdx() {
+
+		if (this.#colIdx === null) {
+			this.#colIdx = this.#host.fields.indexOf(this.cell.dataset.bind) ?? -1;
+		}
+		return this.#colIdx;
+	}
+
 	connectedCallback() {
-		super.connectedCallback();
+
+		//super.connectedCallback();
 
 		this.#host = this.getRootNode().host;
 
@@ -108,6 +119,7 @@ export class CellElement extends BasicCellElement {
 	}
 
 	get data() {
+
 		const rawRecord = this.#tr?.data;
 		if (!rawRecord) return null;
 		if (!rawRecord.v) return rawRecord;
@@ -126,7 +138,13 @@ export class CellElement extends BasicCellElement {
 	}
 
 	get value() {
+
 		if (!this.#cell || !this.#tr?.data) return "";
+
+		const valueExpr = this.#cell.dataset.valueExpr;
+		if (valueExpr) {
+			return this.#host.exprEngine.evaluate(valueExpr, this.#tr.data, 0, this.#tr.getAttribute("group-by")) ?? "";
+		}
 
 		const bindKey = this.#cell.dataset?.bind;
 		if (!bindKey) return "";
@@ -134,9 +152,13 @@ export class CellElement extends BasicCellElement {
 		const rawRecord = this.#tr.data;
 
 		if (rawRecord.v && Array.isArray(rawRecord.v)) {
-			const colIdx = this.#host.fields.get().indexOf(bindKey) ?? -1;
-			return colIdx >= 0 ? (rawRecord.v[colIdx] ?? "") : "";
+			return this.colIdx >= 0 ? (rawRecord.v[this.colIdx] ?? "") : "";
 		}
+		/**
+		if (rawRecord.v && Array.isArray(rawRecord.v)) {
+			const colIdx = this.#host.fields.indexOf(bindKey) ?? -1;
+			return colIdx >= 0 ? (rawRecord.v[colIdx] ?? "") : "";
+		} */
 
 		return rawRecord[bindKey] ?? "";
 	}
@@ -145,16 +167,40 @@ export class CellElement extends BasicCellElement {
 
 		if (!this.#cell || !this.#host?.data) return;
 
-		const row = parseInt(this.#tr.dataset.row, 10);
+		const rowId = parseInt(this.#tr.dataset.row, 10);
+		const index = parseInt(this.#tr.dataset.index, 10);
+		const col = parseInt(this.#cell.dataset.col, 10);
 		const bindKey = this.#cell.dataset.bind;
 
-		//trace.log(v, this.#tr.dataset);
+		//if (isNaN(rowId) || !bindKey) return;
+		if (isNaN(rowId)) return;
 
-		if (isNaN(row) || !bindKey) return;
+		const oldValue = this.value;
 
+		if (oldValue === v) return;
 
+		if (this.colIdx >= 0) {
+			this.#host.data.setValue(rowId, bindKey, v, this.#updateRowState);
+		}
 
-		this.#host.data.setValue(row, bindKey, v, this.#updateRowState);
+		this.#host.dispatchEvent(
+			new CustomEvent(NINE_TABLE.EVENT.CELL_CHANGED, {
+				bubbles: true,
+				composed: true,
+				detail: {
+					target: this.#cell,
+					host: this.#host,
+					index: index,
+					col: col,
+					rowId: rowId,
+					bind: bindKey,
+					oldValue: oldValue,
+					newValue: v,
+					value: v,
+					data: this.host.data.toJson(this.tr.data),
+				}
+			})
+		);
 	}
 
 	get row() {
@@ -165,10 +211,12 @@ export class CellElement extends BasicCellElement {
 	}
 
 	isValid() {
+
 		return this.#cell.classList.contains("invalid") ? false : true;
 	}
 
 	isInvalid() {
+
 		return !this.isValid();
 	}
 
@@ -180,10 +228,6 @@ export class CellElement extends BasicCellElement {
 		} */
 
 		if (!this.#cell) return defaultValue;
-
-		//const rawRecord = this.#tr.data;
-
-		//if (this.closest("tbody") && !rawRecord) return defaultValue;
 
 		const expr = this.#cell.dataset.expr;
 		const bindKey = this.#cell.dataset.bind;
@@ -199,8 +243,7 @@ export class CellElement extends BasicCellElement {
 
 		if (bindKey) {
 			if (this.#tr.getAttribute("group-by")) {
-				const idx = this.#host.fields.get().indexOf(bindKey);
-				return this.#tr.data[0].v[idx];
+				return this.#tr.data[0].v[this.colIdx];
 			} else {
 				const val = this.value;
 				return val !== null && val !== undefined ? val : defaultValue;
@@ -214,17 +257,16 @@ export class CellElement extends BasicCellElement {
 	onRenderer = () => {}
 
 	rerenderer = () => {
+
 		this.onRenderer();
 	};
 
 	refresh() {
-
+//console.log("r1", this.tr.dataset.index, this.cell.dataset.bind, this.cell.dataset.col);
 		if (!this.#cell || !this.#tr) return;
 
-		//if (this.#cell.style.display === "none") {
-		//	return;
-		//}
-		if (this.#cell.style.display === "none" && !this.#cell.hasAttribute("suppress")) {
+		const hasDynamicSpan = Boolean(this.#attr["rowspan-expr"] || this.#attr["colspan-expr"]);
+		if (this.#cell.style.display === "none" && !this.#cell.hasAttribute("suppress") && !hasDynamicSpan) {
 			return;
 		}
 
@@ -236,7 +278,7 @@ export class CellElement extends BasicCellElement {
 
 			const expr = this.#attr[v];
 			if (expr) {
-				const result = this.#host.exprEngine.evaluate(expr, this.#tr.data, parseInt(this.#cell.dataset.row, 10), this.#tr.getAttribute("group-by"));
+				const result = this.#host.exprEngine.evaluate(expr, this.#tr.data, parseInt(this.tr.dataset.index, 10), this.#tr.getAttribute("group-by"));
 
 				if (v === "validator") {
 					if (!result) {
@@ -271,7 +313,14 @@ export class CellElement extends BasicCellElement {
 			}
 		});
 
-		this.#resetSuppress();
+
+		//requestAnimationFrame(() => {
+			if (hasDynamicSpan) {
+				this.#resetDynamicSpan();
+			} else {
+				this.#resetSuppress();
+			}
+		//});
 
 		this.onRefresh(val);
 
@@ -282,8 +331,9 @@ export class CellElement extends BasicCellElement {
 	#getRecordFieldValue(record, field) {
 		if (!record || !field) return undefined;
 		if (Array.isArray(record.v)) {
-			const fields = this.#host.fields.get();
-			const idx = Array.isArray(fields) ? fields.indexOf(field) : -1;
+			const idx = field === this.#cell?.dataset?.bind
+				? this.colIdx
+				: (this.#host?.fields?.indexOf?.(field) ?? -1);
 			return idx >= 0 ? record.v[idx] : record[field];
 		}
 		return record[field];
@@ -338,6 +388,49 @@ export class CellElement extends BasicCellElement {
 		return true;
 	}
 
+	#resetDynamicSpan = () => {
+		const cell = this.#cell;
+		const tr = this.#tr;
+		const host = this.#host;
+		const sheet = this.#sheet;
+		if (!cell || !tr || !host) return;
+
+		const rowIndex = parseInt(tr.dataset.index, 10);
+		const groupBy = tr.getAttribute("group-by");
+
+		// 가상 스크롤 행 재사용 시 이전 병합/숨김 상태 초기화
+		cell.rowSpan = 1;
+		cell.colSpan = 1;
+		cell.style.display = "";
+		cell.classList.remove("hidden", "span-hidden");
+
+		const rowExpr = this.#attr["rowspan-expr"];
+		const colExpr = this.#attr["colspan-expr"];
+
+		const rowVal = rowExpr ? Number(host.exprEngine.evaluate(rowExpr, tr.data, rowIndex, groupBy)) : 1;
+		const colVal = colExpr ? Number(host.exprEngine.evaluate(colExpr, tr.data, rowIndex, groupBy)) : 1;
+
+		const rowSpan = Number.isFinite(rowVal) ? rowVal : 1;
+		const colSpan = Number.isFinite(colVal) ? colVal : 1;
+
+		// 둘 중 하나라도 0 이하면 덮이는 셀 -> td 자체를 숨김
+		if (rowSpan <= 0 || colSpan <= 0) {
+			cell.classList.add("hidden", "span-hidden");
+			cell.style.display = "none";
+			sheet?.selection?.refresh?.();
+			return;
+		}
+
+		if (rowSpan > 1) cell.rowSpan = rowSpan;
+		if (colSpan > 1) cell.colSpan = colSpan;
+
+		sheet?.selection?.refresh?.();
+	};
+	resetSuppress() {
+
+		this.#resetSuppress();
+	}
+
 	#resetSuppress = () => {
 		const cell = this.#cell;
 		const tr = this.#tr;
@@ -370,7 +463,7 @@ export class CellElement extends BasicCellElement {
 		}
 		arrSuppress.sort((a, b) => a - b);
 
-		const currRow = parseInt(cell.dataset.index, 10);
+		const currRow = parseInt(this.tr.dataset.index, 10);
 		const matrixRow = tr.dataset.matrixRow;
 		const colKey = cell.dataset.col;
 
@@ -447,10 +540,11 @@ export class CellElement extends BasicCellElement {
 	};
 
 
-	getExprValue(expr, data, row) {
+	getExprValue(expr, data, index) {
+
 		if (!this.#host || !this.#host.exprEngine || expr === undefined || expr === null || expr === "") return expr;
 
-		return this.#host.exprEngine.evaluate(expr, data, row, this.#tr.getAttribute("group-by"));
+		return this.#host.exprEngine.evaluate(expr, data, index, this.#tr.getAttribute("group-by"));
 	}
 
 	getGroupExprValue = (expr, groupRecord, row, cell) => {
@@ -684,7 +778,7 @@ export class EditableCellElement extends CellElement {
 
 		this.#createCover();
 
-		this.#cover.addEventListener(mode, (e) => {
+		this.cell.addEventListener(mode, (e) => {
 			if (this.cell.getAttribute("disabled") === "true") return;
 			this.enterEdit();
 		});
@@ -763,6 +857,7 @@ export class EditableCellElement extends CellElement {
 	onExitEdit(cancel) {}
 
 	refresh() {
+//console.log("r2", this.tr.dataset.index, this.cell.dataset.bind, this.cell.dataset.col)
 		this.#resetEditState();
 
 		const v = super.refresh();
@@ -771,9 +866,11 @@ export class EditableCellElement extends CellElement {
 			const expr = this.cell.dataset.expr;
 			const isHtml = this.cell.getAttribute("html") === "true";
 			const rawValue = expr
-				? this.getExprValue(expr, this.tr.data, this.tr.dataset.row)
+				? this.host.exprEngine?.evaluate(expr, this.tr.data, this.tr.dataset.index, this.tr.getAttribute("group-by"))//this.getExprValue(expr, this.tr.data, this.tr.dataset.row)
 				: this.displayText;
 			const nextValue = rawValue ?? "";
+
+			//console.log(expr, rawValue, nextValue, this.displayText);
 
 			this.#cover.classList.toggle("is-html", isHtml);
 
