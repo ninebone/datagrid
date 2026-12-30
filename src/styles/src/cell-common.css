@@ -14,6 +14,8 @@
 .cell-edit-cover.is-html {
     display: flex;
     align-items: center;
+    position: absolute;
+    inset: 0;
 }
 .cell-edit-cover:not(.is-html) {
     display: block;

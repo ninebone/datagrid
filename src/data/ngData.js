@@ -116,6 +116,10 @@ export class ngData {
 		return 'string';
 	};
 
+	getArray2 = () => {
+		return this.#parent.rawRecords;
+	}
+
 	getArray = (at, colnm) => {
 		const validRecords = this.#getValidRecords();
 
@@ -687,7 +691,7 @@ export class ngData {
 
 			const newRowid = this.nextId;
 			const newMeta = this.#getDefaultMeta(newRowid);
-			newMeta._[STATE_IDX] = updateState ? INSERT_STATE : NINE_TABLE.ROW_STATE.EMPTY;
+			if (updateState) newMeta._[STATE_IDX] = INSERT_STATE;
 
 			copied.push({
 				v: record.v.slice(),

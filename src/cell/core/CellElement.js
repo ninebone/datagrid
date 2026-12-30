@@ -16,6 +16,14 @@ export class CellElement extends HTMLElement {
 		super();
 	}
 
+	get defaultValue() {
+
+		const raw = this.cell.dataset.defaultValue;
+		if (raw === undefined) return "";
+
+		// 수식(expr)이 필요한 경우 확장 가능
+		return raw;
+	}
 	get #updateRowState() {
 		return !(this.#cell.getAttribute("update-row-state") === "false");
 	}
@@ -137,30 +145,33 @@ export class CellElement extends HTMLElement {
 		});
 	}
 
-	get value() {
+	#resolveValue(val) {
+		if (val === undefined || val === null) return this.defaultValue;
+		if (typeof val === "string" && val.trim() === "") return this.defaultValue;
+		return val;
+	}
 
+	get value() {
 		if (!this.#cell || !this.#tr?.data) return "";
 
 		const valueExpr = this.#cell.dataset.valueExpr;
 		if (valueExpr) {
-			return this.#host.exprEngine.evaluate(valueExpr, this.#tr.data, 0, this.#tr.getAttribute("group-by")) ?? "";
+			return this.#resolveValue(
+				this.#host.exprEngine.evaluate(valueExpr, this.#tr.data, 0, this.#tr.getAttribute("group-by"))
+			);
 		}
 
 		const bindKey = this.#cell.dataset?.bind;
 		if (!bindKey) return "";
 
 		const rawRecord = this.#tr.data;
-
-		if (rawRecord.v && Array.isArray(rawRecord.v)) {
-			return this.colIdx >= 0 ? (rawRecord.v[this.colIdx] ?? "") : "";
-		}
 		/**
 		if (rawRecord.v && Array.isArray(rawRecord.v)) {
-			const colIdx = this.#host.fields.indexOf(bindKey) ?? -1;
-			return colIdx >= 0 ? (rawRecord.v[colIdx] ?? "") : "";
+			const val = this.colIdx >= 0 ? rawRecord.v[this.colIdx] : undefined;
+			return this.#resolveValue(val);
 		} */
 
-		return rawRecord[bindKey] ?? "";
+		return this.#resolveValue(rawRecord[bindKey]);
 	}
 
 	set value(v) {
@@ -220,7 +231,7 @@ export class CellElement extends HTMLElement {
 		return !this.isValid();
 	}
 
-	getDisplayText = (defaultValue = "") => {
+	getDisplayText = (defaultValue = this.defaultValue) => {
 
 		/**
 		if (!this.#cell || (!this.#cell.closest("thead") && !this.#cell.closest("tbody") && !this.#cell.closest("thead.foot") && !this.#cell.closest("tfoot"))) {

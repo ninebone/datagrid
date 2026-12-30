@@ -101,6 +101,35 @@ export class CellRenderScheduler {
         this.#lastHorizontalRange = null;
     };
 
+    #clearDynamicRowClass($tr) {
+        const prev = $tr.__dynamicClasses;
+        if (prev?.length) {
+            $tr.classList.remove(...prev);
+            $tr.__dynamicClasses = null;
+        }
+    }
+
+    #applyRowClassExpr($tr, { isGroup = false, groupItems = null } = {}) {
+        this.#clearDynamicRowClass($tr);
+
+        const expr = $tr.getAttribute('class-expr');
+        if (!expr || !$tr.data) return;
+
+        const target = isGroup ? (groupItems ?? $tr.data) : $tr.data;
+
+        const result = this.#host.exprEngine.evaluate(expr, target, $tr.dataset.index, isGroup);
+        if (!result || result === expr) return;
+
+        const classes = (Array.isArray(result) ? result : String(result).split(/\s+/))
+            .map(s => String(s).trim())
+            .filter(Boolean);
+
+        if (classes.length) {
+            $tr.classList.add(...classes);
+            $tr.__dynamicClasses = classes;
+        }
+    }
+
     #scheduleRow($tr, isBodySection, range = null, section = null) {
         this.#pendingRows.set($tr, {
             isBodySection,
@@ -450,6 +479,8 @@ export class CellRenderScheduler {
         //$tr.data = record;
         $tr.data = this.#host.data.toJson(record, true);
 
+        this.#applyRowClassExpr($tr);
+
         if (generation !== this.#generation) return;
 
         if (!isAsync) {
@@ -499,6 +530,8 @@ export class CellRenderScheduler {
         $tr.dataset.nodeId = treeNodeItem.nodeId;
         $tr.dataset.depth = treeNodeItem.depth;
         $tr.dataset.hasChildren = treeNodeItem.hasChildren;
+
+        this.#applyRowClassExpr($tr, treeNodeItem);
 
         if (generation !== this.#generation) return;
 
@@ -553,6 +586,8 @@ export class CellRenderScheduler {
         //$tr.data = childrenRecords;
         $tr.data = this.#host.data.toJson(childrenRecords, true);
         $tr.dataset.groupId = groupRecord?.[GROUP_IDX.ID];
+
+        this.#applyRowClassExpr($tr, groupRecord);
 
         if (generation !== this.#generation) return;
 
@@ -614,4 +649,6 @@ export class CellRenderScheduler {
 
         this.#pendingRows.clear();
     }
+
+
 }

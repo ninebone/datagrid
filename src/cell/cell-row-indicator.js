@@ -37,32 +37,25 @@ class CellRowIndicator extends CellElement {
 	onRefresh = (v) => {
 
 		if (!this.cell || !this.tr) return;
-
 		if (!this.closest("tbody")) return;
 
 		this.classList.remove("is-insert", "is-update", "is-delete");
 
-		const rawRecord = this.tr.data;
+		const data = this.tr.data;
+		const rowState = data?.meta?.rowState;
 
-		if (rawRecord) {
-
-			if (rawRecord.m === undefined) {
-
-			} else {
-				switch (rawRecord.m._[NINE_TABLE.META.INDEX.ROW_STATE]) {
-					case NINE_TABLE.ROW_STATE.INSERT:
-						this.classList.add("is-insert");
-						break;
-					case NINE_TABLE.ROW_STATE.UPDATE:
-						this.classList.add("is-update");
-						break;
-					case NINE_TABLE.ROW_STATE.DELETE:
-						this.classList.add("is-delete");
-						break;
-					default:
-						break;
-				}
-			}
+		switch (rowState) {
+			case NINE_TABLE.ROW_STATE.INSERT:
+				this.classList.add("is-insert");
+				break;
+			case NINE_TABLE.ROW_STATE.UPDATE:
+				this.classList.add("is-update");
+				break;
+			case NINE_TABLE.ROW_STATE.DELETE:
+				this.classList.add("is-delete");
+				break;
+			default:
+				break;
 		}
 
 		const displayNum = this.index + 1;

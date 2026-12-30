@@ -98,6 +98,7 @@ export class SheetView {
 	};
 
 	refresh = () => {
+
 		this.#cachedVisibleRecords = null;
 
 		const rawRecords = this.#host.data.getArray();

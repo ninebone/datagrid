@@ -173,6 +173,11 @@ export class RowPoolRenderer {
                 $tr.dataset.matrixRow = null;
                 $tr.dataset.row = null;
                 $tr.dataset.index = null;
+
+                if ($tr.__dynamicClasses?.length) {
+                    $tr.classList.remove(...$tr.__dynamicClasses);
+                    $tr.__dynamicClasses = null;
+                }
             });
         });
     };

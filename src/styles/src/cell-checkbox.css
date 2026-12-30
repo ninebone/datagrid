@@ -9,10 +9,21 @@ cell-checkbox {
         display: inline-flex;
         align-items: center;
         user-select: none;
+        gap: 4px;
+        span {
+            display: none;
+        }
     }
     input[type="checkbox"] {
-        margin-left: 4px;
-        margin-right: 4px;
+        margin-left: 0;
+        margin-right: 0;
+    }
+}
+td:is([true-text],[false-text]) {
+    label {
+        span {
+            display: block;
+        }
     }
 }
 
