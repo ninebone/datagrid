@@ -130,28 +130,41 @@ export class CellTreeThead extends TheadCellElement {
 	}
 
 	#isCollapsed(targetDepth) {
-		let targetIds = [];
-
-		if (this.sheet.isGroupBy) {
-			// 💡 기존 그룹바이 로직
-			for (const [groupId] of this.sheet.grouping.groupMap.entries()) {
-				const depth = groupId.split('_').length - 2;
-				if (depth === targetDepth) {
-					targetIds.push(groupId);
-				}
-			}
-
-			if (targetIds.length === 0) return null;
-
-			const collapsedCount = targetIds.filter(id => {
-				return this.sheet.grouping.collapsedMap.get(id) === true;
-			}).length;
-
-			return (collapsedCount === targetIds.length) ? true : (collapsedCount === 0) ? false : null;
-
-		} else {
+		if (!this.sheet.isGroupBy) {
 			return this.sheet.treeManager?.isDepthCollapsed(targetDepth);
 		}
+
+		const grouping = this.sheet.grouping;
+		const collapsedMap = grouping.collapsedMap;
+
+		let total = 0;
+		let collapsed = 0;
+
+		for (const [groupId, state] of collapsedMap) {
+			const depth = groupId.split("_").length - 2;
+
+			if (depth !== targetDepth) continue;
+
+			total++;
+
+			if (state === true) {
+				collapsed++;
+			}
+		}
+
+		if (total === 0) {
+			return false;
+		}
+
+		if (collapsed === total) {
+			return true;
+		}
+
+		if (collapsed === 0) {
+			return false;
+		}
+
+		return null;
 	}
 }
 

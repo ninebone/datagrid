@@ -52,7 +52,7 @@ class CellInputColor extends EditableCellElement
 
 	#renderer = () => {
 		this.innerHTML = `
-          <input type="color" ondragstart="return false;">
+          <input type="color" name="_color" ondragstart="return false;">
           <button tabindex="-1" type="button"></button>
        `;
 	};

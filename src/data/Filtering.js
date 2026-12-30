@@ -34,7 +34,7 @@ export class NineTableFilterPanel extends HTMLElement {
 
 	#renderer = () => {
 		this.innerHTML = `
-            <input type="text" class="search-box" placeholder="Search...">
+            <input type="text" name="_text" class="search-box" placeholder="Search...">
             <div class="table-container"></div>
             <div class="footer-section">
                 <div class="footer-btns">

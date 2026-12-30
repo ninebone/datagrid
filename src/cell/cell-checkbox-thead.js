@@ -31,7 +31,7 @@ class CellCheckboxThead extends TheadCellElement {
         const originalContent = this.cell.getAttribute("content") || "";
 
         this.innerHTML = `
-            <label><input type="checkbox" /><span>${originalContent}</span></label>
+            <label><input type="checkbox" name="_checkbox" /><span>${originalContent}</span></label>
         `;
     };
 

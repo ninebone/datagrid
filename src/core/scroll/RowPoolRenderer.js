@@ -21,19 +21,24 @@ export class RowPoolRenderer {
     }
 
     updateRowCount = () => {
-        if (this.#sheet.viewport.innerHeight > 0 && this.#sheet.template.height > 0) {
-            const visibleRows = Math.ceil(
-                this.#sheet.viewport.innerHeight / (this.#sheet.template.height - this.#sheet.template.group.height)
-            );
+        const innerHeight = this.#sheet.viewport.innerHeight;
+        const baseHeight = this.#sheet.template.height;
+        const groupHeight = this.#sheet.template.group?.height || 0;
 
-            //console.log(this.#sheet.template.height);
+        if (innerHeight > 0 && baseHeight > 0) {
+            const effectiveDataHeight =
+                baseHeight - groupHeight > 0
+                    ? baseHeight - groupHeight
+                    : baseHeight;
+
+            const visibleRows = Math.ceil(innerHeight / effectiveDataHeight);
 
             let dynamicBuffer = this.#BUFFER_ROW_COUNT;
-            if (this.#sheet.isGroupBy) {
+            if (this.#sheet.isGroupBy && groupHeight > 0) {
                 const groupRows =
-                    Math.ceil(this.#sheet.viewport.innerHeight / this.#sheet.template.group.height) +
+                    Math.ceil(innerHeight / groupHeight) +
                     this.#BUFFER_ROW_COUNT;
-                dynamicBuffer += this.#sheet.viewport.group.length * groupRows;
+                dynamicBuffer += (this.#sheet.viewport.group?.length || 0) * groupRows;
             }
 
             this.#cachedRowCount = visibleRows + dynamicBuffer;
@@ -114,10 +119,6 @@ export class RowPoolRenderer {
         }
 
         targetTbody.trs = Array.from(container.querySelectorAll('tbody.body tr'));
-        /**
-        targetTbody.trs.forEach(tr => {
-            tr._cells = Array.from(tr.cells);
-        }); */
     };
 
     syncRowHeights = () => {
@@ -168,11 +169,12 @@ export class RowPoolRenderer {
         ].forEach(($tbody) => {
             if (!$tbody || !$tbody.trs) return;
             $tbody.trs.forEach(($tr) => {
-                //$tr.style.display = 'none';
                 $tr.classList.add("hidden");
                 $tr.dataset.matrixRow = null;
                 $tr.dataset.row = null;
                 $tr.dataset.index = null;
+                $tr._hasBoundData = false;
+                $tr._rawGroup = null;
 
                 if ($tr.__dynamicClasses?.length) {
                     $tr.classList.remove(...$tr.__dynamicClasses);

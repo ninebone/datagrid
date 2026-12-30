@@ -400,7 +400,7 @@ export class CellComboPanel extends HTMLElement {
 
 	#renderer = () => {
 		this.innerHTML = `
-            <input type="text" class="search-input" placeholder="Search..." />
+            <input type="text" name="_text" class="search-input" placeholder="Search..." />
             
             <nine-table-simple class="combo-list" theme="simple">
                 <table auto-fit-col="true">
@@ -438,7 +438,7 @@ export class CellComboPanel extends HTMLElement {
             </nine-table-simple>
             
             <div class="footer">
-                <label for="chkAll"><input id="chkAll" type="checkbox" checked><span>Select All</span></label>
+                <label for="chkAll"><input id="chkAll" type="checkbox" name="_checkbox" checked><span>Select All</span></label>
                 <button id="btnOk">OK</button>
             </div>
         `;

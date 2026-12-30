@@ -18,6 +18,12 @@ export class CellRenderScheduler {
     #renderFrame = null;
     #columnPerf = null;
 
+    // 동일 레코드 스크롤 재바인딩 시 toJson 반복 변환 방지용 캐시
+    #jsonCache = new WeakMap();
+
+    #groupJsonTime = 0;
+    #groupJsonCalls = 0;
+
     constructor(sheet, debug = false) {
         this.#sheet = sheet;
         this.#host = sheet.getRootNode().host;
@@ -79,7 +85,7 @@ export class CellRenderScheduler {
             };
         }
 
-        console.table(result);
+        //console.table(result);
 
         for (const p of Object.values(this.#columnPerf)) {
             p.calls = 0;
@@ -100,6 +106,23 @@ export class CellRenderScheduler {
         this.#cachedColOffsets = null;
         this.#lastHorizontalRange = null;
     };
+
+    invalidateDataCache = () => {
+        this.#jsonCache = new WeakMap();
+    };
+
+    #toCachedJson(record) {
+        if (!record || typeof record !== 'object') {
+            return this.#host.data.toJson(record, true);
+        }
+
+        let cached = this.#jsonCache.get(record);
+        if (cached === undefined) {
+            cached = this.#host.data.toJson(record, true);
+            this.#jsonCache.set(record, cached);
+        }
+        return cached;
+    }
 
     #clearDynamicRowClass($tr) {
         const prev = $tr.__dynamicClasses;
@@ -353,7 +376,7 @@ export class CellRenderScheduler {
             const range = isBodySection ? bodyRange : null;
 
             for (const tr of trs) {
-                if (tr.classList.contains('hidden') || !tr.data) {
+                if (tr.classList.contains('hidden') || !tr._hasBoundData) {
                     continue;
                 }
 
@@ -387,7 +410,7 @@ export class CellRenderScheduler {
         this.#lastHorizontalRange = { ...range };
 
         for (const tr of trs) {
-            if (tr.classList.contains('hidden') || !tr.data) {
+            if (tr.classList.contains('hidden') || !tr._hasBoundData) {
                 continue;
             }
 
@@ -476,8 +499,9 @@ export class CellRenderScheduler {
         $tr.dataset.index = dataIndex;
         $tr.dataset.row = rowid;
         $tr.dataset.matrixRow = matrixRow;
-        //$tr.data = record;
-        $tr.data = this.#host.data.toJson(record, true);
+        $tr._hasBoundData = true;
+        $tr._rawGroup = null;
+        $tr.data = this.#toCachedJson(record);
 
         this.#applyRowClassExpr($tr);
 
@@ -524,8 +548,9 @@ export class CellRenderScheduler {
         $tr.dataset.index = dataIndex;
         $tr.dataset.row = rowid;
         $tr.dataset.matrixRow = matrixRow;
-        //$tr.data = treeNodeItem.record;
-        $tr.data = this.#host.data.toJson(treeNodeItem.record, true);
+        $tr._hasBoundData = true;
+        $tr._rawGroup = null;
+        $tr.data = this.#toCachedJson(treeNodeItem.record);
 
         $tr.dataset.nodeId = treeNodeItem.nodeId;
         $tr.dataset.depth = treeNodeItem.depth;
@@ -563,6 +588,7 @@ export class CellRenderScheduler {
         precomputedRange = null,
         section = null
     ) {
+        //console.log($tr, groupRecord);
         const subRowIndex =
             parseInt($tr.dataset.subrow, 10) || 0;
 
@@ -573,21 +599,74 @@ export class CellRenderScheduler {
             section === 'refreshBody' ||
             precomputedRange !== null;
 
-        const indices = groupRecord?.[GROUP_IDX.CHILDREN];
-
-        const childrenRecords = indices && allRecords
-            ? indices.map(idx => allRecords[idx]).filter(Boolean)
-            : [];
-
         $tr.dataset.virtualIndex = virtualIndex;
         $tr.dataset.index = virtualIndex;
         $tr.dataset.row = '';
         $tr.dataset.matrixRow = matrixRow;
-        //$tr.data = childrenRecords;
-        $tr.data = this.#host.data.toJson(childrenRecords, true);
         $tr.dataset.groupId = groupRecord?.[GROUP_IDX.ID];
+        $tr._hasBoundData = true;
 
-        this.#applyRowClassExpr($tr, groupRecord);
+        // 자식 레코드 전체 map/filter/toJson을 스크롤 시점에 즉시 수행하지 않고
+        // 실제 $tr.data에 접근할 때만 1회 변환(Lazy Getter)
+        if (!$tr._hasLazyGroupDataProp) {
+            $tr._hasLazyGroupDataProp = true;
+            Object.defineProperty($tr, 'data', {
+                configurable: true,
+                enumerable: true,
+                get: () => {
+                    if ($tr._rawGroup) {
+                        /**
+                        if ($tr._groupJson === undefined) {
+                            const t0 = performance.now();
+
+                            const { allRecords: recs, groupRecord: gRec } =
+                                $tr._rawGroup;
+
+                            const indices = gRec?.[GROUP_IDX.CHILDREN];
+
+                            const childrenRecords = indices && recs
+                                ? indices.map(idx => recs[idx]).filter(Boolean)
+                                : [];
+
+                            const t1 = performance.now();
+
+                            $tr._groupJson =
+                                this.#host.data.toJson(childrenRecords, true);
+
+                            const t2 = performance.now();
+
+                            this.#groupJsonTime += t2 - t0;
+                            this.#groupJsonCalls++;
+
+                            console.log({
+                                groupJsonCalls: this.#groupJsonCalls,
+                                collectMs: (t1 - t0).toFixed(2),
+                                toJsonMs: (t2 - t1).toFixed(2),
+                                totalMs: this.#groupJsonTime.toFixed(2),
+                                children: childrenRecords.length
+                            });
+                        } */
+                        return $tr._groupJson;
+                    }
+                    return $tr._normalData;
+                },
+                set: (val) => {
+                    $tr._rawGroup = null;
+                    $tr._groupJson = undefined;
+                    $tr._normalData = val;
+                }
+            });
+        }
+
+        $tr._normalData = null;
+        $tr._groupJson = undefined;
+        $tr._rawGroup = { allRecords, groupRecord };
+
+        if ($tr.hasAttribute('class-expr')) {
+            this.#applyRowClassExpr($tr, { isGroup: true, groupItems: groupRecord });
+        } else {
+            this.#clearDynamicRowClass($tr);
+        }
 
         if (generation !== this.#generation) return;
 
@@ -641,6 +720,7 @@ export class CellRenderScheduler {
         this.#cachedColOffsets = null;
         this.#lastHorizontalRange = null;
         this.#hViewport = null;
+        this.#jsonCache = new WeakMap();
 
         if (this.#renderFrame !== null) {
             cancelAnimationFrame(this.#renderFrame);
@@ -649,6 +729,4 @@ export class CellRenderScheduler {
 
         this.#pendingRows.clear();
     }
-
-
 }

@@ -57,7 +57,7 @@ class CellInputText extends EditableCellElement
 	#renderer = () => {
 
 		this.innerHTML = `
-			<input type="text" ondragstart="return false;">
+			<input type="text" name="_text" ondragstart="return false;">
 		`;
 	};
 

@@ -10,6 +10,7 @@ export class RowManager {
 
     #host;
     #sheet;
+    #bodyViewport = null;
 
     #sheetHeight = 0;
     #sheetWidth = 0;
@@ -30,9 +31,16 @@ export class RowManager {
     #debugPrinted = false;
     #perfCount = 0;
 
+    // 그룹바이 캐시
+    #groupedPrefixSum = null;
+    #groupedPrefixSumItemsRef = null;
+    #groupedPrefixSumLen = -1;
+    #lastGroupedStartIndex = -1;
     #lastGroupedScrollHolderHeight = null;
     #lastGroupedTransform = null;
 
+    // 트리 캐시
+    #cachedTreeFixedHeight = null;
     #lastTreeScrollHolderHeight = null;
     #lastTreeTransform = null;
 
@@ -45,6 +53,62 @@ export class RowManager {
 
         this.#initResizeObserver();
     }
+
+    #getBodyViewport = () => {
+        if (!this.#bodyViewport || !this.#bodyViewport.isConnected) {
+            this.#bodyViewport = this.#sheet.querySelector('.ng-sheet-body');
+        }
+        return this.#bodyViewport;
+    };
+
+    #invalidateLayoutCaches = () => {
+        this.#groupedPrefixSum = null;
+        this.#groupedPrefixSumItemsRef = null;
+        this.#groupedPrefixSumLen = -1;
+        this.#lastGroupedStartIndex = -1;
+        this.#cachedTreeFixedHeight = null;
+    };
+
+    #ensureGroupedPrefixSum = (allRenderItems, force = false) => {
+        const len = allRenderItems.length;
+
+        if (
+            !force &&
+            this.#groupedPrefixSum &&
+            this.#groupedPrefixSumItemsRef === allRenderItems &&
+            this.#groupedPrefixSumLen === len
+        ) {
+            return this.#groupedPrefixSum;
+        }
+
+        const baseHeight = this.#sheet.template.height || 0;
+        const groupHeight = this.#sheet.template.group?.height || 0;
+        const dataRowsHeight =
+            baseHeight - groupHeight > 0
+                ? baseHeight - groupHeight
+                : baseHeight;
+        const heightsByDepth = this.#sheet.template.heights;
+
+        const prefixSum = new Float64Array(len + 1);
+
+        for (let i = 0; i < len; i++) {
+            const item = allRenderItems[i];
+            let h = dataRowsHeight;
+
+            if (item.type === 'group') {
+                const depth = item.record?.[GROUP_IDX.DEPTH] ?? 0;
+                h = heightsByDepth?.[depth] ?? groupHeight ?? baseHeight;
+            }
+
+            prefixSum[i + 1] = prefixSum[i] + h;
+        }
+
+        this.#groupedPrefixSum = prefixSum;
+        this.#groupedPrefixSumItemsRef = allRenderItems;
+        this.#groupedPrefixSumLen = len;
+
+        return prefixSum;
+    };
 
     // =========================================================
     // Column Width Cache
@@ -102,13 +166,13 @@ export class RowManager {
             return;
         }
 
-        const bodyViewport =
-            this.#sheet.querySelector('.ng-sheet-body');
-
+        const bodyViewport = this.#getBodyViewport();
         if (!bodyViewport) return;
 
         if (force) {
             this.#cellScheduler.invalidateColWidths();
+            this.#cellScheduler.invalidateDataCache();
+            this.#invalidateLayoutCaches();
         }
 
         const rowHeight = this.#sheet.template.height;
@@ -380,6 +444,7 @@ export class RowManager {
                         $tr.dataset.matrixRow = null;
                         $tr.dataset.row = null;
                         $tr.dataset.index = null;
+                        $tr._hasBoundData = false;
                         $tr.data = null;
 
                         continue;
@@ -389,6 +454,7 @@ export class RowManager {
 
                     if (!record) {
                         $tr.classList.add('hidden');
+                        $tr._hasBoundData = false;
                         $tr.data = null;
                         continue;
                     }
@@ -740,7 +806,7 @@ export class RowManager {
     };
 
     // =========================================================
-    // Grouped Scroll
+    // Grouped Scroll (Prefix Sum + Binary Search + Early Return)
     // =========================================================
 
     #handleGroupedScroll = (scrollTop, force = false) => {
@@ -753,6 +819,7 @@ export class RowManager {
         if (totalVirtualCount === 0) {
             this.#sheet.elements.scrollHolder.style.height = '0px';
             this.#lastGroupedScrollHolderHeight = '0px';
+            this.#lastGroupedStartIndex = -1;
 
             this.#rowPool.hideAllRows();
             return;
@@ -761,41 +828,12 @@ export class RowManager {
         const templateLength =
             this.#sheet.template.length || 1;
 
-        const baseHeight =
-            this.#sheet.template.height || 0;
-
-        const groupHeight =
-            this.#sheet.template.group?.height || 0;
-
-        const dataRowsHeight =
-            baseHeight - groupHeight > 0
-                ? baseHeight - groupHeight
-                : baseHeight;
-
-        const heightsByDepth =
-            this.#sheet.template.heights;
-
-        const itemHeights = new Array(totalVirtualCount);
-
-        for (let i = 0; i < totalVirtualCount; i++) {
-            const item = allRenderItems[i];
-
-            if (item.type === 'group') {
-                const depth =
-                    item.record?.[GROUP_IDX.DEPTH] ?? 0;
-
-                itemHeights[i] =
-                    heightsByDepth?.[depth] ??
-                    groupHeight ??
-                    baseHeight;
-            } else {
-                itemHeights[i] = dataRowsHeight;
-            }
-        }
+        const prefixSum = this.#ensureGroupedPrefixSum(allRenderItems, force);
 
         const viewHeight =
             this.#sheet.viewport?.height ||
-            this.#sheet.querySelector('.ng-sheet-body')?.offsetHeight ||
+            this.#sheetHeight ||
+            this.#getBodyViewport()?.offsetHeight ||
             0;
 
         const fixedHeight =
@@ -805,8 +843,8 @@ export class RowManager {
             virtualHeight,
             startIndex,
             offsetY
-        } = VirtualScrollCalculator.calcVariableMetrics({
-            itemHeights,
+        } = VirtualScrollCalculator.calcVariableMetricsByPrefixSum({
+            prefixSum,
             viewHeight,
             fixedHeight,
             scrollTop
@@ -842,20 +880,12 @@ export class RowManager {
             this.#lastGroupedTransform = nextTransform;
         }
 
-        const poolCapacity =
-            this.#sheet.viewport?.tr?.length ||
-            this.#sheet.elements.body?.tbody?.body?.trs?.length ||
-            0;
+        // 미세 스크롤로 startIndex가 변하지 않았다면 바인딩 전체 스킵
+        if (!force && this.#lastGroupedStartIndex === startIndex) {
+            return;
+        }
 
-        const targetEnd = Math.min(
-            totalVirtualCount,
-            startIndex + poolCapacity
-        );
-
-        const renderedItems =
-            allRenderItems.slice(startIndex, targetEnd);
-
-        if (!renderedItems.length) return;
+        this.#lastGroupedStartIndex = startIndex;
 
         const currentGen =
             this.#cellScheduler.nextGeneration();
@@ -884,15 +914,17 @@ export class RowManager {
                 const itemIndex =
                     Math.floor(i / templateLength);
 
-                const item = renderedItems[itemIndex];
                 const dataIndex = startIndex + itemIndex;
+                const item = dataIndex < totalVirtualCount
+                    ? allRenderItems[dataIndex]
+                    : null;
 
                 const chunkEnd = Math.min(
                     trs.length,
                     i + templateLength
                 );
 
-                if (!item || dataIndex >= totalVirtualCount) {
+                if (!item) {
                     for (let k = i; k < chunkEnd; k++) {
                         const tr = trs[k];
 
@@ -900,6 +932,8 @@ export class RowManager {
                         tr.dataset.matrixRow = null;
                         tr.dataset.row = null;
                         tr.dataset.index = null;
+                        tr._hasBoundData = false;
+                        tr._rawGroup = null;
                         tr.data = null;
                     }
 
@@ -950,6 +984,8 @@ export class RowManager {
                             tr.dataset.matrixRow = null;
                             tr.dataset.row = null;
                             tr.dataset.index = null;
+                            tr._hasBoundData = false;
+                            tr._rawGroup = null;
                             tr.data = null;
                         }
                     } else {
@@ -971,6 +1007,8 @@ export class RowManager {
                             tr.dataset.matrixRow = null;
                             tr.dataset.row = null;
                             tr.dataset.index = null;
+                            tr._hasBoundData = false;
+                            tr._rawGroup = null;
                             tr.data = null;
                         }
                     }
@@ -983,7 +1021,7 @@ export class RowManager {
     };
 
     // =========================================================
-    // Tree Scroll
+    // Tree Scroll (Cached Layout Metrics)
     // =========================================================
 
     #handleTreeScroll = (scrollTop, force = false) => {
@@ -1002,20 +1040,25 @@ export class RowManager {
         }
 
         const rowHeight = this.#sheet.template.height;
-
         if (!rowHeight || rowHeight <= 0) return;
 
-        const bodyViewport =
-            this.#sheet.querySelector('.ng-sheet-body');
-
+        const bodyViewport = this.#getBodyViewport();
         if (!bodyViewport) return;
 
-        const fixedHeight =
-            (this.#sheet.elements.body.thead?.offsetHeight || 0) +
-            (this.#sheet.elements.body.tfoot?.offsetHeight || 0) +
-            (this.#sheet.elements.body.tbody.head?.offsetHeight || 0);
+        // 강제 리플로우(offsetHeight) 제거: 캐싱된 fixedHeight / viewHeight 사용
+        if (force || this.#cachedTreeFixedHeight === null) {
+            this.#cachedTreeFixedHeight =
+                this.#sheet.template.fixedHeight ??
+                ((this.#sheet.elements.body.thead?.offsetHeight || 0) +
+                 (this.#sheet.elements.body.tfoot?.offsetHeight || 0) +
+                 (this.#sheet.elements.body.tbody.head?.offsetHeight || 0));
+        }
 
-        const viewHeight = bodyViewport.offsetHeight || 0;
+        const fixedHeight = this.#cachedTreeFixedHeight;
+        const viewHeight =
+            this.#sheet.elements.viewport?.offsetHeight ||
+            this.#sheetHeight ||
+            0;
 
         const rawTotalHeight = Math.max(
             totalCount * rowHeight -
@@ -1081,21 +1124,6 @@ export class RowManager {
         const templateLength =
             this.#sheet.template.length || 1;
 
-        const bufferRows =
-            this.#rowPool.bufferRowCount || 0;
-
-        const visibleRows =
-            Math.ceil(bodyViewport.clientHeight / rowHeight) +
-            bufferRows;
-
-        const targetEnd = Math.min(
-            totalCount,
-            startIndex + visibleRows
-        );
-
-        const renderedItems =
-            allRenderItems.slice(startIndex, targetEnd);
-
         const currentGen =
             this.#cellScheduler.nextGeneration();
 
@@ -1124,15 +1152,19 @@ export class RowManager {
                 const itemIndex =
                     Math.floor(i / templateLength);
 
-                const item = renderedItems[itemIndex];
                 const dataIndex = startIndex + itemIndex;
+                const item = dataIndex < totalCount
+                    ? allRenderItems[dataIndex]
+                    : null;
 
-                if (!item || dataIndex >= totalCount) {
+                if (!item) {
                     tr.classList.add('hidden');
 
                     tr.dataset.matrixRow = null;
                     tr.dataset.row = null;
                     tr.dataset.index = null;
+                    tr._hasBoundData = false;
+                    tr._rawGroup = null;
                     tr.data = null;
 
                     continue;
@@ -1167,8 +1199,7 @@ export class RowManager {
 
     scrollToIndex = (index) => {
 
-        const bodyViewport =
-            this.#sheet.querySelector('.ng-sheet-body');
+        const bodyViewport = this.#getBodyViewport();
 
         const viewRecords =
             this.#sheet.view.getArray() || [];
@@ -1190,52 +1221,21 @@ export class RowManager {
         let targetScrollTop = 0;
 
         if (this.#sheet.isGroupBy) {
-
-            let rawOffset = 0;
-            let rawTotal = 0;
-
-            const itemHeights = new Array(totalCount);
-
-            for (let i = 0; i < totalCount; i++) {
-                const item = viewRecords[i];
-
-                const h = item.type === 'group'
-                    ? (
-                        this.#sheet.template.heights?.[
-                            item.record[GROUP_IDX.DEPTH]
-                        ] || this.#sheet.template.height
-                    )
-                    : (
-                        this.#sheet.template.height -
-                        (this.#sheet.template.group?.height || 0) > 0
-                            ? this.#sheet.template.height -
-                              (this.#sheet.template.group?.height || 0)
-                            : this.#sheet.template.height
-                    );
-
-                itemHeights[i] = h;
-
-                if (i < clampedIndex) {
-                    rawOffset += h;
-                }
-
-                rawTotal += h;
-            }
+            const prefixSum = this.#ensureGroupedPrefixSum(viewRecords, false);
+            const rawOffset = prefixSum[clampedIndex];
 
             const viewHeight =
-                bodyViewport.offsetHeight || 0;
+                this.#sheet.viewport?.height ||
+                this.#sheetHeight ||
+                bodyViewport.offsetHeight ||
+                0;
 
             const fixedHeight =
                 this.#sheet.viewport?.fixedHeight || 0;
 
-            const rawTotalHeight = Math.max(
-                rawTotal - (viewHeight - fixedHeight),
-                0
-            );
-
-            const { virtualHeight } =
-                VirtualScrollCalculator.calcVariableMetrics({
-                    itemHeights,
+            const { virtualHeight, rawTotalHeight } =
+                VirtualScrollCalculator.calcVariableMetricsByPrefixSum({
+                    prefixSum,
                     viewHeight,
                     fixedHeight,
                     scrollTop: 0
@@ -1248,16 +1248,19 @@ export class RowManager {
         } else {
 
             const rowHeight = this.#sheet.template.height;
-
             if (!rowHeight || rowHeight <= 0) return;
 
             const fixedHeight =
-                (this.#sheet.elements.body.thead?.offsetHeight || 0) +
-                (this.#sheet.elements.body.tfoot?.offsetHeight || 0) +
-                (this.#sheet.elements.body.tbody.head?.offsetHeight || 0);
+                this.#cachedTreeFixedHeight ??
+                this.#sheet.template.fixedHeight ??
+                ((this.#sheet.elements.body.thead?.offsetHeight || 0) +
+                 (this.#sheet.elements.body.tfoot?.offsetHeight || 0) +
+                 (this.#sheet.elements.body.tbody.head?.offsetHeight || 0));
 
             const viewHeight =
-                bodyViewport.offsetHeight || 0;
+                this.#sheetHeight ||
+                bodyViewport.offsetHeight ||
+                0;
 
             const rawTotalHeight = Math.max(
                 totalCount * rowHeight -
@@ -1308,8 +1311,7 @@ export class RowManager {
 
     initialize = () => {
 
-        const bodyViewport =
-            this.#sheet.querySelector('.ng-sheet-body');
+        const bodyViewport = this.#getBodyViewport();
 
         if (bodyViewport) {
 
@@ -1320,6 +1322,7 @@ export class RowManager {
             this.#rowPool.renderAll();
 
             this.#cellScheduler.invalidateColWidths();
+            this.#invalidateLayoutCaches();
 
             this.#enqueueScroll(
                 bodyViewport.scrollTop,
@@ -1403,6 +1406,8 @@ export class RowManager {
         this.#cellScheduler.destroy();
 
         this.#scrollQueue.length = 0;
+        this.#invalidateLayoutCaches();
+        this.#bodyViewport = null;
 
         if (this.#resizeObserver) {
             this.#resizeObserver.disconnect();
@@ -1460,6 +1465,7 @@ export class RowManager {
                         this.#rowPool.renderAll();
 
                         this.invalidateColWidths();
+                        this.#invalidateLayoutCaches();
 
                         this.refresh(true);
                     }

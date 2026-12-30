@@ -80,6 +80,7 @@ class CellInputDate extends EditableCellElement
 		this.innerHTML = `
           <input
              type="${this.#type}"
+             name="_date"
              data-placeholder="${this.cell.getAttribute('placeholder') || ''}"
              ${attr.join(" ")}
              required

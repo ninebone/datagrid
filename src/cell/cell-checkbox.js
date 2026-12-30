@@ -65,7 +65,7 @@ class CellCheckbox extends EditableCellElement {
         //const selectedBorderColor = this.getAttribute("selected-border-color") || "dimgray";
 
         const originalContent = this.cell.getAttribute("content") || "";
-        const childHtml = this.#isRadio ? `<input type="radio" value="${trueValue}" />` : `<label><input type="checkbox" /><span>${originalContent}</span></label>`;
+        const childHtml = this.#isRadio ? `<input type="radio" name="_radio" value="${trueValue}" />` : `<label><input type="checkbox" name="_checkbox" /><span>${originalContent}</span></label>`;
 
         this.innerHTML = `
             ${childHtml}

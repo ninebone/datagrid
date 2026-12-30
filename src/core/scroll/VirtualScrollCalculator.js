@@ -37,36 +37,84 @@ export class VirtualScrollCalculator {
     }
 
     /**
-     * 2. 그룹 모드용 가변 높이 메트릭 계산
+     * 2-1. 그룹 모드용 누적합(Prefix Sum) 배열 생성 (O(N), 데이터 변경 시 1회만 호출)
      */
-    static calcVariableMetrics({ itemHeights, viewHeight, fixedHeight, scrollTop }) {
-        let sumHeight = 0;
-        const count = itemHeights.length;
+    static buildPrefixSum(allRenderItems, { baseHeight, groupHeight, heightsByDepth }) {
+        const count = allRenderItems.length;
+        const prefixSum = new Float64Array(count + 1);
+        const dataRowsHeight =
+            baseHeight - groupHeight > 0
+                ? baseHeight - groupHeight
+                : baseHeight;
+
         for (let i = 0; i < count; i++) {
-            sumHeight += itemHeights[i];
+            const item = allRenderItems[i];
+            let h = dataRowsHeight;
+
+            if (item.type === 'group') {
+                const depth = item.record?.[2] ?? 0; // GROUP_IDX.DEPTH 호환을 위해 getItemHeight 사용 권장
+                h = heightsByDepth?.[depth] ?? groupHeight ?? baseHeight;
+            }
+
+            prefixSum[i + 1] = prefixSum[i] + h;
         }
 
+        return prefixSum;
+    }
+
+    /**
+     * 2-2. Prefix Sum + 이진 탐색 기반 가변 높이 메트릭 계산 (O(log N))
+     */
+    static calcVariableMetricsByPrefixSum({ prefixSum, viewHeight, fixedHeight, scrollTop }) {
+        const count = prefixSum.length - 1;
+        if (count <= 0) {
+            return { virtualHeight: 0, startIndex: 0, offsetY: 0, rawTotalHeight: 0 };
+        }
+
+        const sumHeight = prefixSum[count];
         const rawTotalHeight = Math.max(sumHeight - viewHeight + fixedHeight, 0);
         const { virtualHeight, scaleFactor } = this.getScaledMetrics(rawTotalHeight);
-        const clampedScrollTop = Math.min(scrollTop / scaleFactor, rawTotalHeight);
+        const clampedScrollTop = Math.min(Math.max(0, scrollTop / scaleFactor), rawTotalHeight);
 
-        let accumulatedHeight = 0;
-        let startIndex = 0;
-        for (let i = 0; i < count; i++) {
-            const h = itemHeights[i];
-            if (accumulatedHeight + h > clampedScrollTop) {
-                startIndex = i;
-                break;
+        // 이진 탐색: prefixSum[i + 1] > clampedScrollTop 인 최소 인덱스 i 찾기
+        let low = 0;
+        let high = count - 1;
+
+        while (low < high) {
+            const mid = (low + high) >>> 1;
+            if (prefixSum[mid + 1] <= clampedScrollTop) {
+                low = mid + 1;
+            } else {
+                high = mid;
             }
-            accumulatedHeight += h;
-            startIndex = i;
         }
+
+        const startIndex = low;
+        const offsetY = Math.max(0, clampedScrollTop - prefixSum[startIndex]);
 
         return {
             virtualHeight,
             startIndex,
-            offsetY: Math.max(0, clampedScrollTop - accumulatedHeight)
+            offsetY,
+            rawTotalHeight
         };
+    }
+
+    /**
+     * (하위 호환용) 기존 가변 높이 메트릭 계산
+     */
+    static calcVariableMetrics({ itemHeights, viewHeight, fixedHeight, scrollTop }) {
+        const count = itemHeights.length;
+        const prefixSum = new Float64Array(count + 1);
+        for (let i = 0; i < count; i++) {
+            prefixSum[i + 1] = prefixSum[i] + itemHeights[i];
+        }
+        return this.calcVariableMetricsByPrefixSum({
+            prefixSum,
+            viewHeight,
+            fixedHeight,
+            scrollTop
+        });
     }
 
     /**

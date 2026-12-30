@@ -51,7 +51,7 @@
     "vite": "^8.3.5"
   },
   "dependencies": {
-    "@ninebone/core": "^0.0.7"
+    "@ninebone/core": "^0.0.8"
   },
   "peerDependencies": {
     "exceljs": "^4.4.0",
@@ -59,9 +59,15 @@
     "jspdf": "^4.2.1"
   },
   "peerDependenciesMeta": {
-    "exceljs": { "optional": true },
-    "html2canvas": { "optional": true },
-    "jspdf": { "optional": true }
+    "exceljs": {
+      "optional": true
+    },
+    "html2canvas": {
+      "optional": true
+    },
+    "jspdf": {
+      "optional": true
+    }
   },
   "overrides": {
     "unzipper": ">=0.12.4",
