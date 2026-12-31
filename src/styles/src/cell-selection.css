@@ -5,13 +5,16 @@
 
 tbody {
 
-    tr.selected {
-        cell-row-indicator {
-            border-left: 2px solid darkgoldenrod;
+    tbody {
+        tr.selected {
+            cell-row-indicator {
+                border-left: unset;
+            }
         }
-
-        cell-row-indicator {
-            border-left: 2px solid darkgoldenrod;
+    }
+    tr.selected {
+        th.row-indicator {
+            border-left: 2px solid var(--cell-selection-border-color);
         }
     }
 

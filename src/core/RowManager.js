@@ -55,6 +55,7 @@ export class RowManager {
     }
 
     get cellScheduler() { return this.#cellScheduler; }
+    get rowPool() { return this.#rowPool; }
 
     #getBodyViewport = () => {
         if (!this.#bodyViewport || !this.#bodyViewport.isConnected) {

@@ -229,7 +229,7 @@ export class ColumnVirtualizer {
             '.ng-sheet-body .ng-container-body'
         );
 
-        if (!viewport) return null;
+        if (!viewport || viewport.clientWidth <= 0) return null;
 
         return this.getRange(
             viewport.scrollLeft,

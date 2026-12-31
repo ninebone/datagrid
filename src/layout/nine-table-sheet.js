@@ -44,6 +44,8 @@ export class NineTableSheet extends HTMLElement {
 
 
 
+
+
     #source = {
         table: null,
     };
@@ -189,6 +191,7 @@ export class NineTableSheet extends HTMLElement {
             if (!this.classList.contains('active') || !this.#source.table) return;
 
             this.#updateContainerWidths();
+            this.syncHorizontalVirtualization(true);
 
             if (this.isAutoFitCol) {
                 this.autoFit(true);
@@ -697,6 +700,8 @@ export class NineTableSheet extends HTMLElement {
     #lastHorizontalRangeKey = null;
 
     syncHorizontalVirtualization = (force = false) => {
+        //const COL_VIRTUALIZATION_THRESHOLD = 64;
+
         if (!this.loaded || this.isAutoFitCol) return;
 
         const virtualizer = this.#columnVirtualizer;
@@ -706,6 +711,10 @@ export class NineTableSheet extends HTMLElement {
         if (force) {
             virtualizer.invalidate?.();
         }
+
+        //const totalCols = virtualizer.columnCount ?? 0;
+        //if (totalCols < COL_VIRTUALIZATION_THRESHOLD) return;
+
 
         const range = virtualizer.getCurrentRange();
         if (!range || range.start < 0) return;

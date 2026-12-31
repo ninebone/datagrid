@@ -42,9 +42,9 @@ cell-input, cell-input-number {
     }
 
     input:focus+label, input:not(:placeholder-shown)+label {
-        top: -8px;
+        top: -5px;
         left: 8px;
-        font-size: 0.8rem;
+        font-size: 0.5rem;
         font-weight: 700;
         z-index: 1;
         color: var(--cell-selection-border-color);

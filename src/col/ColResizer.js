@@ -3,7 +3,7 @@ import { trace } from "@nopeer";
 import { COLLAPSED_WIDTH } from "@/layout/core/TableCompiler.js";
 import { addDebounceEventListener, measureTextSize } from "@/core/utils.js"; // 유틸 경로에 맞게 수정
 
-const RESIZE_OFFSET = 2; // 🎯 리사이즈 감지 영역 오프셋을 상단으로 추출
+const RESIZE_OFFSET = 2; // 리사이즈 감지 영역 오프셋
 
 export class ColResizer {
     #sheet;
@@ -27,18 +27,9 @@ export class ColResizer {
         this.#host = sheet.getRootNode().host;
         this.#panel = this.#sheet.querySelector('nine-table-col-resizer-panel');
 
-        this.#tooltip = this.#panel.querySelector('.resizer-overlay');
+        this.#tooltip = this.#panel?.querySelector('.resizer-overlay') ?? null;
         this.#bindEvents();
     }
-
-    /**
-    #bindEvents() {
-        this.#sheet.addEventListener('pointermove', this.#onPointerMove);
-        //this.#sheet.addEventListener('pointerdown', this.#onPointerDown);
-        //this.#sheet.addEventListener('dblclick', this.#onDblClick);
-
-        this.#sheet.addDebounseEventListener('dblclick', this.#onDblClick, 'pointerdown', this.#onPointerDown);
-    } */
 
     #bindEvents() {
         this.#sheet.addEventListener('pointermove', this.#onPointerMove);
@@ -53,21 +44,18 @@ export class ColResizer {
 
     destroy() {
         this.#sheet.removeEventListener('pointermove', this.#onPointerMove);
-        //this.#sheet.removeEventListener('pointerdown', this.#onPointerDown);
-        //this.#sheet.removeEventListener('dblclick', this.#onDblClick);
         this.#cleanupDebounce?.();
         this.#cleanupDebounce = null;
     }
 
     refreshLayout(containerType = 'body') {
-
         const container = this.#sheet.querySelector(`.ng-container-${containerType}`);
+        if (!container) return;
 
         const isFixedContainer = containerType === 'left' || containerType === 'right';
         const isAutoFit = !isFixedContainer && this.#sheet.isAutoFitCol;
 
         if (!isAutoFit) {
-
             const firstColgroup = container.querySelector('table colgroup');
             if (!firstColgroup) return;
 
@@ -84,9 +72,11 @@ export class ColResizer {
             });
 
             const table = container.querySelector('table');
+            if (!table) return;
 
             if (containerType === 'body') {
-                table.style.width = `${totalWidth}px`;
+                const virtualTotalWidth = this.#sheet.columnVirtualizer?.totalWidth;
+                table.style.width = `${virtualTotalWidth > 0 ? virtualTotalWidth : totalWidth}px`;
             } else {
                 container.style.flex = `0 0 ${totalWidth}px`;
                 container.style.width = `${totalWidth}px`;
@@ -101,21 +91,35 @@ export class ColResizer {
             this.autoFitWidth();
         }
 
-        this.#sheet.querySelector('nine-table-hscrollbar').refresh();
+        this.#sheet.querySelector('nine-table-hscrollbar')?.refresh();
     }
 
-    setColumnWidth(colIndex, width) {
-
-        let targetCol = this.#sheet.querySelector(`table colgroup col[data-col="${colIndex}"]`);
+    setColumnWidth(colIndex, width, containerType = null) {
+        const sourceCol = this.#sheet.source?.table?.querySelector(`colgroup col[data-col="${colIndex}"]`);
+        const targetCol = sourceCol || this.#sheet.querySelector(`table colgroup col[data-col="${colIndex}"]`);
         if (!targetCol) return;
 
-        const firstContainer = targetCol.closest('.ng-container-left, .ng-container-body, .ng-container-right');
-        const resolvedContainerType = (
-            firstContainer?.classList.contains('ng-container-left') ? 'left' :
-                firstContainer?.classList.contains('ng-container-right') ? 'right' : 'body'
-        );
+        let resolvedContainerType = containerType;
+        if (!resolvedContainerType) {
+            const fixed = sourceCol?.getAttribute('fixed');
+            if (fixed === 'left') {
+                resolvedContainerType = 'left';
+            } else if (fixed === 'right') {
+                resolvedContainerType = 'right';
+            } else {
+                const firstContainer = targetCol.closest('.ng-container-left, .ng-container-body, .ng-container-right');
+                resolvedContainerType =
+                    firstContainer?.classList.contains('ng-container-left') ? 'left' :
+                    firstContainer?.classList.contains('ng-container-right') ? 'right' : 'body';
+            }
+        }
 
         this.#setColumnWidth(colIndex, width);
+
+        if (resolvedContainerType === 'body') {
+            this.#sheet.columnVirtualizer?.invalidate?.();
+            this.#sheet.syncHorizontalVirtualization?.(true);
+        }
 
         this.refreshLayout(resolvedContainerType);
 
@@ -125,22 +129,22 @@ export class ColResizer {
     }
 
     #setColumnWidth(globalColIndex, width) {
-
         const intWidth = Math.round(Number(width));
 
-        let targetCol = this.#sheet.querySelector(`table colgroup col[data-col="${globalColIndex}"]`);
-        if (!targetCol) return;
+        const targetCol = this.#sheet.querySelector(`table colgroup col[data-col="${globalColIndex}"]`);
+        if (targetCol) {
+            targetCol.setAttribute('width', intWidth);
+            targetCol.style.width = targetCol.style.minWidth = targetCol.style.maxWidth = `${intWidth}px`;
+        }
 
-        targetCol.setAttribute('width', intWidth);
-        targetCol.style.width = targetCol.style.minWidth = targetCol.style.maxWidth = `${intWidth}px`;
-
-        const sourceCol = this.#sheet.source.table.querySelector(`colgroup col[data-col="${globalColIndex}"]`);
-        sourceCol.setAttribute('width', intWidth);
-        sourceCol.style.width = sourceCol.style.minWidth = sourceCol.style.maxWidth  = `${intWidth}px`;
+        const sourceCol = this.#sheet.source?.table?.querySelector(`colgroup col[data-col="${globalColIndex}"]`);
+        if (sourceCol) {
+            sourceCol.setAttribute('width', intWidth);
+            sourceCol.style.width = sourceCol.style.minWidth = sourceCol.style.maxWidth = `${intWidth}px`;
+        }
     }
 
     autoFitWidth = () => {
-
         const container = this.#sheet.querySelector('.ng-sheet-body .ng-container-body');
         if (!container) return;
 
@@ -154,6 +158,8 @@ export class ColResizer {
         const colList = [];
 
         $colGroup.querySelectorAll('col').forEach(col => {
+            if (col.dataset.spacer) return;
+
             const colIndex = col.getAttribute('data-col');
             const headerCell = container.querySelector(`thead th[data-col="${colIndex}"][collapsed="true"]`);
 
@@ -192,7 +198,9 @@ export class ColResizer {
 
             let remainderPixels = availableWidth - allocatedTotal;
 
-            const uncollapsedCols = calculatedCols.filter(c => !colList.find(item => item.colIndex === c.colIndex)?.isCollapsed);
+            const uncollapsedCols = calculatedCols.filter(
+                c => !colList.find(item => item.colIndex === c.colIndex)?.isCollapsed
+            );
 
             if (remainderPixels > 0 && uncollapsedCols.length > 0) {
                 uncollapsedCols.sort((a, b) => b.remainder - a.remainder);
@@ -210,8 +218,11 @@ export class ColResizer {
             calculatedCols.forEach(({ colIndex, width }) => {
                 this.#setColumnWidth(colIndex, width);
             });
+
+            this.#sheet.columnVirtualizer?.invalidate?.();
+            this.#sheet.syncHorizontalVirtualization?.(true);
         }
-    }
+    };
 
     #checkIsAutoFit(targetCell) {
         if (this.#sheet.isAutoFitCol) return true;
@@ -219,8 +230,6 @@ export class ColResizer {
         if (table && table.getAttribute('auto-fit-col') === 'true') return true;
         return false;
     }
-
-
 
     #getContainerType(cell) {
         const container = cell.closest('.ng-container-left, .ng-container-body, .ng-container-right');
@@ -231,8 +240,6 @@ export class ColResizer {
     }
 
     #onPointerMove = (e) => {
-
-
         const headerPart = e.target.closest('thead');
         if (!headerPart) return;
 
@@ -242,7 +249,7 @@ export class ColResizer {
             if (el !== cell) el.classList.remove('resizable-edge');
         });
 
-        if (!cell || cell.dataset.col === undefined) return;
+        if (!cell || cell.dataset.col === undefined || cell.dataset.spacer) return;
         if (cell.getAttribute('collapsed') === 'true') return;
 
         const rect = cell.getBoundingClientRect();
@@ -251,7 +258,7 @@ export class ColResizer {
         const isRightEdge = (rect.width - offsetX) <= RESIZE_OFFSET;
 
         if (isLeftEdge) {
-            const prevCell = cell.previousElementSibling;
+            const prevCell = this.#getLeftAdjacentCell(cell);
             if (!prevCell || prevCell.getAttribute('collapsed') === 'true') {
                 cell.classList.remove('resizable-edge');
                 return;
@@ -266,15 +273,11 @@ export class ColResizer {
     };
 
     #onPointerDown = (e) => {
-
         const headerPart = e.actualTarget.closest('thead');
         if (!headerPart) return;
 
         const cell = e.actualTarget.closest('th, td');
-
-        if (!cell || !cell.classList.contains('resizable-edge')) return;
-
-
+        if (!cell || !cell.classList.contains('resizable-edge') || cell.dataset.spacer) return;
 
         e.preventDefault();
         const rect = cell.getBoundingClientRect();
@@ -283,10 +286,10 @@ export class ColResizer {
         let targetCell = cell;
 
         if (offsetX <= RESIZE_OFFSET) {
-            const prevCell = cell.previousElementSibling;
+            const prevCell = this.#getLeftAdjacentCell(cell);
             if (prevCell && prevCell.dataset.col !== undefined && prevCell.getAttribute('collapsed') !== 'true') {
                 targetCell = prevCell;
-            } else if (!cell.previousElementSibling) {
+            } else {
                 return;
             }
         }
@@ -304,7 +307,9 @@ export class ColResizer {
         const isAutoFit = this.#checkIsAutoFit(targetCell);
         if (isAutoFit) {
             this.#nextColIndex = this.#targetColIndex + 1;
-            const nextColEl = container.querySelector(`col[data-col="${this.#nextColIndex}"]`);
+            const nextColEl =
+                container.querySelector(`col[data-col="${this.#nextColIndex}"]`) ||
+                this.#sheet.source?.table?.querySelector(`colgroup col[data-col="${this.#nextColIndex}"]`);
             if (nextColEl) {
                 this.#nextColStartWidth = parseInt(nextColEl.getAttribute('width'), 10) || 100;
             } else {
@@ -320,7 +325,9 @@ export class ColResizer {
         this.#startCellWidth = targetRect.width;
         this.#startLeft = targetRect.left - sheetRect.left;
 
-        const targetColEl = container.querySelector(`col[data-col="${this.#targetColIndex}"]`);
+        const targetColEl =
+            container.querySelector(`col[data-col="${this.#targetColIndex}"]`) ||
+            this.#sheet.source?.table?.querySelector(`colgroup col[data-col="${this.#targetColIndex}"]`);
         const attrW = targetColEl?.getAttribute('width');
         this.#startColWidth = (attrW && !isNaN(parseInt(attrW, 10))) ? parseInt(attrW, 10) : targetRect.width / colSpan;
 
@@ -373,13 +380,11 @@ export class ColResizer {
     };
 
     #onDragEnd = (e) => {
-
         window.removeEventListener('pointermove', this.#onDragMove);
 
         const diff = e.clientX - this.#startX;
         const isAutoFit = this.#checkIsAutoFit(this.#targetCell);
         let finalWidth = 0;
-
 
         if (isAutoFit && this.#nextColIndex !== null) {
             let newColWidth = Math.max(COLLAPSED_WIDTH, this.#startColWidth + diff);
@@ -437,6 +442,7 @@ export class ColResizer {
         for (let r = currentRowIdx; r >= 0; r--) {
             const candidates = rows[r].querySelectorAll('th[data-col], td[data-col]');
             for (const candidate of candidates) {
+                if (candidate.dataset.spacer) continue;
                 const cStart = parseInt(candidate.dataset.col, 10);
                 const cSpan = parseInt(candidate.getAttribute('colspan') || candidate.colSpan || 1, 10);
                 const cRowSpan = parseInt(candidate.getAttribute('rowspan') || candidate.rowSpan || 1, 10);
@@ -448,34 +454,31 @@ export class ColResizer {
         }
 
         return null;
-    }
+    };
 
     #onDblClick = (e) => {
-
         const targetEl = e.target;
         let cell = targetEl.closest('th, td');
-        if (!cell || !cell.classList.contains('resizable-edge')) return;
+        if (!cell || !cell.classList.contains('resizable-edge') || cell.dataset.spacer) return;
 
         const rect = cell.getBoundingClientRect();
         const offsetX = e.clientX - rect.left;
 
-        //trace.log(cell, offsetX, RESIZE_OFFSET);
-
         if (offsetX <= RESIZE_OFFSET) {
-            //cell = cell.previousElementSibling;
             cell = this.#getLeftAdjacentCell(cell);
             if (!cell) return;
         }
 
         const baseColIndex = parseInt(cell.dataset.col, 10);
-        //const baseColIndex = parseInt(cell.dataset.col, 10) + (cell.colSpan || 1) - 1;
-        const tbodyCell = this.#sheet.querySelector(`tbody.body [data-col="${baseColIndex}"]`);
+        const tbodyCell =
+            this.#sheet.querySelector(`tbody.body [data-col="${baseColIndex}"]`) ||
+            this.#sheet.source?.table?.querySelector(`tbody.body [data-col="${baseColIndex}"]`);
         if (!tbodyCell || !tbodyCell.dataset.bind || tbodyCell.classList.contains("CELL-RADIO")) return;
 
         trace.log(tbodyCell);
 
         let extraPadding = 0;
-        Array.from(tbodyCell.firstElementChild.children).forEach(($el) => {
+        Array.from(tbodyCell.firstElementChild?.children || []).forEach(($el) => {
             switch ($el.tagName) {
                 case 'SPAN': extraPadding += 8; break;
                 case 'DIV': extraPadding += 8; break;
@@ -483,33 +486,24 @@ export class ColResizer {
                 case 'SELECT': extraPadding += 32; break;
                 case 'INPUT':
                     switch (($el.type || 'text').toLowerCase()) {
-                        // 1. 체크박스 / 라디오 (비교적 좁은 영역)
                         case 'checkbox':
                         case 'radio':
                             extraPadding += 12;
                             break;
-
-                        // 2. 버튼 계열 input
                         case 'button':
                         case 'submit':
                         case 'reset':
                         case 'image':
                             extraPadding += 16;
                             break;
-
-                        // 3. 특수 위젯 (컬러, 파일, 슬라이더)
                         case 'color':
                         case 'file':
                         case 'range':
                             extraPadding += 24;
                             break;
-
-                        // 4. 화면에 안 보이는 hidden 필드
                         case 'hidden':
                             extraPadding += 0;
                             break;
-
-                        // 5. 텍스트 및 숫자, 날짜 등 일반 입력 필드 (기본값)
                         case 'text':
                         case 'search':
                         case 'tel':
@@ -540,9 +534,12 @@ export class ColResizer {
         let maxTextWidth = (headerSize.width || 0) + 16;
 
         this.#host.execute(() => {
-
             this.#sheet.view.getArray().forEach((record, idx) => {
-                const val = String(tbodyCell.dataset.expr ? this.#host.exprEngine.evaluate(tbodyCell.dataset.expr, record, idx) : (record.v || record.record.v)[fieldIdx] ?? "").trim();
+                const val = String(
+                    tbodyCell.dataset.expr
+                        ? this.#host.exprEngine.evaluate(tbodyCell.dataset.expr, record, idx)
+                        : (record.v || record.record?.v)?.[fieldIdx] ?? ""
+                ).trim();
                 const size = measureTextSize(val, font);
                 if (size.width && size.width > maxTextWidth) {
                     maxTextWidth = size.width;
@@ -552,13 +549,11 @@ export class ColResizer {
             const calculatedWidth = Math.max(32, Math.min(400, Math.ceil(maxTextWidth) + extraPadding));
 
             this.setColumnWidth(tbodyCell.dataset.col, calculatedWidth, this.#getContainerType(cell));
-        })
+        });
     };
 }
 
-
 export class ColResizerPanel extends HTMLElement {
-
     constructor() {
         super();
     }
