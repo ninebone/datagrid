@@ -61,29 +61,78 @@ export class RowPoolRenderer {
         if (container.classList.contains('ng-container-left')) targetFixedType = 'left';
         else if (container.classList.contains('ng-container-right')) targetFixedType = 'right';
 
-        const templateTrs = Array.from(this.#sheet.sourceTable.querySelectorAll('tbody.body tr')).map((tr) => {
-            const clonedTr = tr.cloneNode(true);
+        const isBody = targetFixedType === null;
+        const targetTbody = container.querySelector('tbody.body');
+        if (!targetTbody) return;
 
-            if (targetFixedType === 'left') {
-                clonedTr.querySelectorAll('th,td').forEach(($cell) => {
-                    if ($cell.getAttribute('fixed') !== 'left') $cell.remove();
-                });
-            } else if (targetFixedType === 'right') {
-                clonedTr.querySelectorAll('th,td').forEach(($cell) => {
-                    if ($cell.getAttribute('fixed') !== 'right') $cell.remove();
-                });
-            } else {
-                clonedTr.querySelectorAll('[fixed=left], [fixed=right]').forEach(($cell) => {
-                    $cell.remove();
-                });
+        let templateTrs = [];
+        let groupTemplateTrs = [];
+
+        if (isBody && this.#sheet.columnPoolRenderer && this.#sheet.source?.cellMatrix?.body) {
+            const renderer = this.#sheet.columnPoolRenderer;
+            const range = renderer.range ?? this.#sheet.columnVirtualizer?.getCurrentRange();
+
+            if (range) {
+                const bodyTemplates = renderer.createVirtualRows(
+                    this.#sheet.source.cellMatrix.body,
+                    range
+                );
+
+                const groupMatrix = this.#sheet.source.cellMatrix.group;
+                if (groupMatrix?.cells?.length) {
+                    groupTemplateTrs = renderer.createVirtualRows(groupMatrix, range);
+                    groupTemplateTrs.forEach((tr) => {
+                        if (!tr.hasAttribute('group-by')) {
+                            tr.setAttribute('group-by', '');
+                        }
+                    });
+                }
+
+                // sourceTable의 tbody.body tr 순서를 그대로 유지하며 body/group 템플릿 합치기
+                const sourceTrs = Array.from(
+                    this.#sheet.sourceTable.querySelectorAll('tbody.body tr')
+                );
+                let bodyIdx = 0;
+                let groupIdx = 0;
+
+                templateTrs = sourceTrs.map((srcTr) => {
+                    if (srcTr.hasAttribute('group-by')) {
+                        const gTr = groupTemplateTrs[groupIdx++];
+                        if (gTr) {
+                            gTr.setAttribute('group-by', srcTr.getAttribute('group-by') || '');
+                            return gTr;
+                        }
+                    }
+                    return bodyTemplates[bodyIdx++];
+                }).filter(Boolean);
             }
+        }
 
-            return clonedTr;
-        });
+        // fallback (fixed 영역 또는 cellMatrix 미준비 시 기존 로직)
+        if (templateTrs.length === 0) {
+            templateTrs = Array.from(this.#sheet.sourceTable.querySelectorAll('tbody.body tr')).map((tr) => {
+                const clonedTr = tr.cloneNode(true);
+
+                if (targetFixedType === 'left') {
+                    clonedTr.querySelectorAll('th,td').forEach(($cell) => {
+                        if ($cell.getAttribute('fixed') !== 'left') $cell.remove();
+                    });
+                } else if (targetFixedType === 'right') {
+                    clonedTr.querySelectorAll('th,td').forEach(($cell) => {
+                        if ($cell.getAttribute('fixed') !== 'right') $cell.remove();
+                    });
+                } else {
+                    clonedTr.querySelectorAll('[fixed=left], [fixed=right]').forEach(($cell) => {
+                        $cell.remove();
+                    });
+                }
+
+                return clonedTr;
+            });
+        }
 
         if (templateTrs.length === 0) return;
 
-        const targetTbody = container.querySelector('tbody.body');
         targetTbody.querySelectorAll('tr').forEach((tr) => tr.remove());
 
         const fragment = document.createDocumentFragment();
@@ -92,20 +141,18 @@ export class RowPoolRenderer {
         }
         targetTbody.appendChild(fragment);
 
+        const sourceGroupTrs = groupTemplateTrs.length
+            ? groupTemplateTrs
+            : templateTrs.filter((tmpl) => tmpl.hasAttribute('group-by'));
+
         const fragment2 = document.createDocumentFragment();
-        let trIndex = 0;
+        const totalGroupingCount = sourceGroupTrs.length;
 
-        const groupingTrs = templateTrs.filter((tmpl) => Boolean(tmpl.getAttribute('group-by')));
-        const totalGroupingCount = groupingTrs.length;
-
-        templateTrs.forEach((tmpl) => {
-            if (tmpl.getAttribute('group-by')) {
-                const $clonedTr = tmpl.cloneNode(true);
-                $clonedTr.style.position = 'relative';
-                $clonedTr.style.zIndex = (totalGroupingCount - trIndex) * 10;
-                fragment2.appendChild($clonedTr);
-                trIndex++;
-            }
+        sourceGroupTrs.forEach((tmpl, trIndex) => {
+            const $clonedTr = tmpl.cloneNode(true);
+            $clonedTr.style.position = 'relative';
+            $clonedTr.style.zIndex = (totalGroupingCount - trIndex) * 10;
+            fragment2.appendChild($clonedTr);
         });
 
         const thead = container.querySelector('thead.foot');
@@ -114,7 +161,7 @@ export class RowPoolRenderer {
             thead.appendChild(fragment2);
         }
 
-        if (container.classList.contains('ng-container-body')) {
+        if (isBody) {
             this.#firstTr = targetTbody.querySelector('tr');
         }
 
@@ -169,7 +216,7 @@ export class RowPoolRenderer {
         ].forEach(($tbody) => {
             if (!$tbody || !$tbody.trs) return;
             $tbody.trs.forEach(($tr) => {
-                $tr.classList.add("hidden");
+                $tr.classList.add('hidden');
                 $tr.dataset.matrixRow = null;
                 $tr.dataset.row = null;
                 $tr.dataset.index = null;

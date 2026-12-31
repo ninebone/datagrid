@@ -78,4 +78,86 @@ export class TableCompiler {
         });
     }
 
+    static buildCellMatrix($table, trs) {
+
+        const colCount =
+            $table.querySelectorAll('colgroup col').length;
+
+        const rows = Array.from(trs);
+
+        const matrix = Array.from(
+            { length: rows.length },
+            () => Array(colCount).fill(null)
+        );
+
+        const cells = [];
+
+        rows.forEach(($tr, rowIndex) => {
+
+            // 반드시 현재 TR의 직계 셀만 탐색
+            const rowCells = $tr.querySelectorAll(
+                ':scope > th, :scope > td'
+            );
+
+            rowCells.forEach($cell => {
+
+                const col = Number($cell.dataset.col);
+
+                if (!Number.isInteger(col) || col < 0) {
+                    throw new Error(
+                        `Invalid data-col: ${$cell.dataset.col}`
+                    );
+                }
+
+                const colSpan = $cell.colSpan || 1;
+                const rowSpan = $cell.rowSpan || 1;
+
+                const meta = {
+                    row: rowIndex,
+                    subrow: Number($tr.dataset.subrow),
+                    col,
+                    colSpan,
+                    rowSpan,
+                    endCol: col + colSpan - 1,
+                    endRow: rowIndex + rowSpan - 1,
+                    cell: $cell
+                };
+
+                cells.push(meta);
+
+                for (let r = rowIndex; r < rowIndex + rowSpan; r++) {
+
+                    if (r >= rows.length) {
+                        throw new Error(
+                            `rowspan exceeds template rows: ${rowSpan}`
+                        );
+                    }
+
+                    for (let c = col; c < col + colSpan; c++) {
+
+                        if (c >= colCount) {
+                            throw new Error(
+                                `colspan exceeds column count: ${colSpan}`
+                            );
+                        }
+
+                        if (matrix[r][c] !== null) {
+                            throw new Error(
+                                `Cell overlap at row=${r}, col=${c}`
+                            );
+                        }
+
+                        matrix[r][c] = meta;
+                    }
+                }
+            });
+        });
+
+        return {
+            matrix,
+            cells,
+            rowCount: rows.length,
+            colCount
+        };
+    }
 }

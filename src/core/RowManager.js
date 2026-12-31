@@ -54,6 +54,8 @@ export class RowManager {
         this.#initResizeObserver();
     }
 
+    get cellScheduler() { return this.#cellScheduler; }
+
     #getBodyViewport = () => {
         if (!this.#bodyViewport || !this.#bodyViewport.isConnected) {
             this.#bodyViewport = this.#sheet.querySelector('.ng-sheet-body');
@@ -1370,6 +1372,7 @@ export class RowManager {
             );
         }
 
+        /*
         const hViewport =
             this.#sheet.querySelector('.ng-container-body');
 
@@ -1394,7 +1397,7 @@ export class RowManager {
                 },
                 { passive: true }
             );
-        }
+        } */
     };
 
     // =========================================================
@@ -1442,14 +1445,19 @@ export class RowManager {
                 const width = entry.contentRect.width;
 
                 if (width > 0 && this.#sheetWidth !== width) {
-
                     this.#sheetWidth = width;
 
                     if (this.#sheet.isAutoFitCol) {
                         this.#sheet.autoFit(true);
+                    } else {
+                        this.#sheet.refreshLayout?.();
                     }
 
-                    this.invalidateColWidths();
+                    requestAnimationFrame(() => {
+                        this.invalidateColWidths();
+                        this.#sheet.columnVirtualizer?.invalidate?.();
+                        this.#sheet.syncHorizontalVirtualization?.(true);
+                    });
                 }
 
                 if (height > 0 && this.#sheetHeight !== height) {

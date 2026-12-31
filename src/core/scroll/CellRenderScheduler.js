@@ -390,30 +390,30 @@ export class CellRenderScheduler {
         }
     }
 
-    refreshHorizontal = () => {
+    refreshHorizontal = (force = false) => {
         const trs = this.#sheet.elements.body?.tbody?.body?.trs;
         if (!trs) return;
 
-        const range = this.getVisibleColRange();
+        const range =
+            this.#sheet.columnPoolRenderer?.range ??
+            this.#sheet.columnVirtualizer?.getCurrentRange() ??
+            this.getVisibleColRange();
         if (!range) return;
 
+        const start = range.start ?? range.startIndex;
+        const end = range.end ?? range.endIndex;
         const prev = this.#lastHorizontalRange;
 
-        if (
-            prev &&
-            prev.start === range.start &&
-            prev.end === range.end
-        ) {
+        if (!force && prev && prev.start === start && prev.end === end) {
             return;
         }
 
-        this.#lastHorizontalRange = { ...range };
+        this.#lastHorizontalRange = { start, end };
 
         for (const tr of trs) {
             if (tr.classList.contains('hidden') || !tr._hasBoundData) {
                 continue;
             }
-
             this.refreshTr(tr, true, range, 'refreshBody');
         }
     };
@@ -432,33 +432,33 @@ export class CellRenderScheduler {
         const index = $tr.dataset.index;
         const row = $tr.dataset.row;
 
+        const isVirtualizedBody =
+            isBodySection && Boolean(this.#sheet.columnPoolRenderer?.range);
+
         let start = 0;
         let end = cells.length - 1;
 
-        if (isBodySection) {
+        if (isBodySection && !isVirtualizedBody) {
             const range = precomputedRange || this.getVisibleColRange();
-
             if (!range) return;
 
-            start = Math.min(
-                cells.length - 1,
-                Math.max(0, range.start)
-            );
-
-            end = Math.min(
-                cells.length - 1,
-                Math.max(start, range.end)
-            );
+            start = Math.min(cells.length - 1, Math.max(0, range.start));
+            end = Math.min(cells.length - 1, Math.max(start, range.end));
         }
+
+        let refreshedCount = 0;
 
         for (let i = start; i <= end; i++) {
             const cell = cells[i];
-            if (!cell) continue;
+            if (!cell || cell.dataset.spacer) continue;
 
             cell.dataset.index = index;
             cell.dataset.row = row;
 
+            // 교체된 셀의 이전 캐시 무효화 후 재조회
+            cell._customComp = undefined;
             this.#getCellCustomComp(cell)?.refresh?.();
+            refreshedCount++;
         }
 
         if (this.#debug) {
@@ -469,12 +469,7 @@ export class CellRenderScheduler {
                         ? 'refreshRight'
                         : 'refreshLeft'));
 
-            this.#recordColumnPerf(
-                perfSection,
-                performance.now() - t0,
-                false,
-                end - start + 1
-            );
+            this.#recordColumnPerf(perfSection, performance.now() - t0, false, refreshedCount);
         }
     };
 

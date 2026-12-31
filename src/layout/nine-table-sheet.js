@@ -19,6 +19,9 @@ import { SheetView } from "@/data/SheetView.js";
 import { PreCompiler } from "@/layout/core/PreCompiler.js";
 import { SheetAPI } from "@/api/SheetAPI.js";
 
+import { ColumnVirtualizer } from "@/core/scroll/ColumnVirtualizer.js";
+import { ColumnPoolRenderer } from "@/core/scroll/ColumnPoolRenderer.js";
+
 export class NineTableSheet extends HTMLElement {
     #index;
     #host;
@@ -35,6 +38,11 @@ export class NineTableSheet extends HTMLElement {
     #api;
 
     #view;
+
+    #columnVirtualizer;
+    #columnPoolRenderer;
+
+
 
     #source = {
         table: null,
@@ -121,10 +129,32 @@ export class NineTableSheet extends HTMLElement {
         return this.#host.hasAttribute('simple') || this.#host.getAttribute('theme') === 'simple';
     }
 
+    get columnVirtualizer() { return this.#columnVirtualizer;}
+    get columnPoolRenderer() { return this.#columnPoolRenderer; }
+
     recompileAndRefresh() {
         if (!this.#source.table) return;
 
         TableCompiler.recompile(this.#source.table);
+
+        const compiledTable = this.#source.table;
+        // NineTableSheet.js - generateTemplate() 및 recompileAndRefresh() 내부
+        const theadTrs = compiledTable.querySelectorAll('thead tr');
+        const bodyHeadTrs = compiledTable.querySelectorAll('tbody.head tr');
+        const bodyTrs = compiledTable.querySelectorAll('tbody.body tr:not([group-by])');
+        const groupTrs = compiledTable.querySelectorAll('tbody.body tr[group-by]');
+        const tfootTrs = compiledTable.querySelectorAll('tfoot tr');
+
+        this.#source.cellMatrix = {
+            thead: theadTrs.length ? TableCompiler.buildCellMatrix(compiledTable, theadTrs) : null,
+            bodyHead: bodyHeadTrs.length ? TableCompiler.buildCellMatrix(compiledTable, bodyHeadTrs) : null,
+            body: TableCompiler.buildCellMatrix(compiledTable, bodyTrs),
+            group: groupTrs.length ? TableCompiler.buildCellMatrix(compiledTable, groupTrs) : null,
+            tfoot: tfootTrs.length ? TableCompiler.buildCellMatrix(compiledTable, tfootTrs) : null,
+        };
+
+        // 컬럼 위치 및 너비 캐시 갱신
+        this.#columnVirtualizer?.invalidate();
 
         ['left', 'right', 'body'].forEach(type => {
             ['header', 'body', 'footer'].forEach(section => {
@@ -237,12 +267,32 @@ export class NineTableSheet extends HTMLElement {
 
         this.#index = index;
 
+        const compiledTable = TableCompiler.compile($table);
+
+        const theadTrs = compiledTable.querySelectorAll('thead tr');
+        const bodyHeadTrs = compiledTable.querySelectorAll('tbody.head tr');
+        const bodyTrs = compiledTable.querySelectorAll('tbody.body tr:not([group-by])');
+        const groupTrs = compiledTable.querySelectorAll('tbody.body tr[group-by]');
+        const tfootTrs = compiledTable.querySelectorAll('tfoot tr');
+
         this.#source = {
-            table: TableCompiler.compile($table),
+            table: compiledTable,
+
             tbody: {
                 tr: $table.querySelectorAll("tbody tr"),
+            },
+
+            cellMatrix: {
+                thead: theadTrs.length ? TableCompiler.buildCellMatrix(compiledTable, theadTrs) : null,
+                bodyHead: bodyHeadTrs.length ? TableCompiler.buildCellMatrix(compiledTable, bodyHeadTrs) : null,
+                body: TableCompiler.buildCellMatrix(compiledTable, bodyTrs),
+                group: groupTrs.length ? TableCompiler.buildCellMatrix(compiledTable, groupTrs) : null,
+                tfoot: tfootTrs.length ? TableCompiler.buildCellMatrix(compiledTable, tfootTrs) : null,
             }
         };
+
+        const { matrix } = this.#source.cellMatrix.body;
+
 
         this.querySelector(`.ng-container-body`).appendChild(this.#source.table);
 
@@ -309,14 +359,22 @@ export class NineTableSheet extends HTMLElement {
 
     generate = () => {
 
+        this.#columnVirtualizer = new ColumnVirtualizer(this);
+        this.#columnVirtualizer.initialize();
 
+        this.#columnPoolRenderer = new ColumnPoolRenderer(this);
 
         this.#renderSplitContainers();
-
         this.#updateContainerWidths();
 
-        this.#syncHeaderAndFooterHeights();
+        // NineTableSheet.js - generate() 내부
+        const initialRange = this.#columnVirtualizer.getCurrentRange();
+        if (initialRange) {
+            this.#columnPoolRenderer.applyColgroup(initialRange);
+            this.#columnPoolRenderer.applyHeaderFooterVirtualRows(initialRange); // 추가
+        }
 
+        this.#syncHeaderAndFooterHeights();
         this.#initRowHoverEvent();
 
         ['left', 'body', 'right'].forEach(type => {
@@ -352,42 +410,6 @@ export class NineTableSheet extends HTMLElement {
         this.#grouping.initialize();
 
         this.loaded = true;
-
-        requestAnimationFrame(() => {
-            if (this.isAutoFitCol) return;
-
-            const bodyContainer = this.querySelector('.ng-container-body');
-            const bodyTable = bodyContainer?.querySelector('table');
-            const isVisible = this.classList.contains('active') && (bodyContainer?.clientWidth ?? 0) > 0;
-            if (!isVisible || !bodyTable) return;
-
-            const cols = Array.from(bodyTable.querySelectorAll('col')).map(col => {
-                const idx = col.getAttribute('data-col');
-                const expectedWidth = Number(col.getAttribute('width') || 0);
-                const th = bodyTable.querySelector(`thead th[data-col="${idx}"]`);
-                const thRectWidth = th ? Math.round(th.getBoundingClientRect().width) : null;
-                const diff = thRectWidth !== null ? thRectWidth - expectedWidth : null;
-                return {
-                    col: idx,
-                    attrWidth: expectedWidth,
-                    styleWidth: col.style.width,
-                    thRectWidth,
-                    diff,
-                };
-            });
-
-            const hasMismatch = cols.some(c => c.diff !== null && Math.abs(c.diff) > 5);
-            if (!hasMismatch) return;
-
-            console.warn('[NineTableSheet width mismatch > 5px]', {
-                id: this.id,
-                isAutoFitCol: this.isAutoFitCol,
-                containerClientWidth: bodyContainer.clientWidth,
-                tableStyleWidth: bodyTable.style.width,
-                tableRectWidth: Math.round(bodyTable.getBoundingClientRect().width),
-            });
-            //console.table(cols);
-        });
     };
 
 
@@ -514,10 +536,10 @@ export class NineTableSheet extends HTMLElement {
         }
 
         this.#elements.mainBody.addEventListener('scroll', (e) => {
-
             this.querySelectorAll("nine-table-filter-panel,cell-combo-panel").forEach($el => {
-               $el.classList.remove('active');
+                $el.classList.remove('active');
             });
+            this.syncHorizontalVirtualization();
             this.querySelector("nine-table-hscrollbar").refresh();
         });
     };
@@ -671,6 +693,39 @@ export class NineTableSheet extends HTMLElement {
             });
         });
     }
+
+    #lastHorizontalRangeKey = null;
+
+    syncHorizontalVirtualization = (force = false) => {
+        if (!this.loaded || this.isAutoFitCol) return;
+
+        const virtualizer = this.#columnVirtualizer;
+        const renderer = this.#columnPoolRenderer;
+        if (!virtualizer || !renderer) return;
+
+        if (force) {
+            virtualizer.invalidate?.();
+        }
+
+        const range = virtualizer.getCurrentRange();
+        if (!range || range.start < 0) return;
+
+        const rangeKey = `${range.start}:${range.end}:${range.leftWidth > 0 ? 1 : 0}:${range.rightWidth > 0 ? 1 : 0}`;
+        if (!force && rangeKey === this.#lastHorizontalRangeKey) return;
+
+        this.#lastHorizontalRangeKey = rangeKey;
+
+        renderer.applyColgroup(range);
+        renderer.applyHeaderFooterVirtualRows(range);
+        renderer.applyVirtualRowsToPool(range);
+
+        // 셀 컴포넌트 캐시 무효화 후 현재 보이는 행/셀 재바인딩
+        this.#rowManager.cellScheduler.invalidateColWidths();
+        this.#rowManager.cellScheduler.refreshHorizontal(true);
+
+        // 추가: 새로 교체된 thead / tfoot 셀 컴포넌트 재렌더링
+        this.#rowManager.rowPool.refreshFixed();
+    };
 
     disconnectedCallback() {
         this.#colResizer?.destroy();

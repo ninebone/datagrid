@@ -5,11 +5,31 @@
     --cell-input-color: #333;
     --cell-input-readonly-bg: #fdfdfd;
     --cell-input-btn-bg: #f9f9f9;
+    --cell-disable-color: #999;
 }
 
-cell-input {
-    input {
-        position: relative;
+td:has(cell-input input:focus),
+td:has(cell-input input:not(:placeholder-shown)),
+td:has(cell-input-number input:focus),
+td:has(cell-input-number input:not(:placeholder-shown)) {
+    overflow: visible;
+}
+
+cell-input, cell-input-number {
+
+    container-type: inline-size;
+
+    label {
+        position: absolute;
+        left: 10px;
+        max-width: calc(100cqw - 8px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        pointer-events: none;
+        color: var(--cell-disable-color);
+    }
+    input[type=text] {
         user-select: auto;
         width: 100%;
         border: 1px solid var(--cell-input-border-color);
@@ -17,9 +37,42 @@ cell-input {
         color: var(--cell-input-color);
     }
 
+    input:focus {
+        border: none;
+    }
+
+    input:focus+label, input:not(:placeholder-shown)+label {
+        top: -8px;
+        left: 8px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        z-index: 1;
+        color: var(--cell-selection-border-color);
+        background: var(--cell-input-bg);
+        padding: 0 4px;
+    }
+    input:not(:placeholder-shown)+label {
+        display: none;
+    }
+
     input:read-only {
         border-color: var(--cell-input-readonly-bg);
         filter: brightness(97%);
+    }
+}
+
+
+cell-input-number {
+    input.border-left-none {
+        border-left: 0;
+        border-top-left-radius: 0;
+        border-bottom-left-radius: 0;
+    }
+
+    input.border-right-none {
+        border-right: 0;
+        border-top-right-radius: 0;
+        border-bottom-right-radius: 0;
     }
 }
 
@@ -143,31 +196,3 @@ cell-input-date {
     }
 }
 
-
-cell-input-number {
-    input.border-left-none {
-        border-left: 0;
-        border-top-left-radius: 0;
-        border-bottom-left-radius: 0;
-    }
-    input.border-right-none {
-        border-right: 0;
-        border-top-right-radius: 0;
-        border-bottom-right-radius: 0;
-    }
-
-    input {
-        position: relative;
-        user-select: auto;
-        width: 100%;
-        border: 1px solid var(--cell-input-border-color);
-        background: var(--cell-input-bg);
-        color: var(--cell-input-color);
-        text-align: right;
-    }
-
-    input:read-only {
-        border-color: var(--cell-input-readonly-bg);
-        filter: brightness(97%);
-    }
-}

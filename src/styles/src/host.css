@@ -13,13 +13,56 @@
 }
 
 
+:host([theme="simple"]),
+:host([auto-height="true"]),
+:host([native-scrolling="true"]) {
+    nine-table-sheet {
+        --hscrollbar-height: 0px;
+        --vscrollbar-width: 0px;
+    }
+
+    & nine-table-vscrollbar,
+    & nine-table-hscrollbar,
+    & nine-table-sheet .scroll-edge {
+        display: none;
+    }
+
+    nine-table-sheet {
+        .ng-sheet-body {
+            overflow-y: auto;
+            overflow-x: hidden;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
+        }
+        .ng-container-body {
+            overflow-x: auto;
+            overflow-y: hidden;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
+        }
+        .ng-sheet-body::-webkit-scrollbar, .ng-container-body::-webkit-scrollbar {
+            display: block;
+            width: 6px;
+            height: 6px;
+        }
+        .ng-sheet-body::-webkit-scrollbar-track, .ng-container-body::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .ng-sheet-body::-webkit-scrollbar-thumb, .ng-container-body::-webkit-scrollbar-thumb {
+            background: rgba(0, 0, 0, 0.15);
+            border-radius: 3px;
+        }
+        .ng-sheet-body::-webkit-scrollbar-thumb:hover, .ng-container-body::-webkit-scrollbar-thumb:hover {
+            background: rgba(0, 0, 0, 0.3);
+        }
+    }
+}
+
+
 :host([theme="simple"]) {
     .ng-part-header, .ng-part-footer,
     nine-table-toolbar,
-    nine-table-sheets-footer,
-    nine-table-vscrollbar,
-    nine-table-hscrollbar,
-    nine-table-sheet .ng-scroll-edge {
+    nine-table-sheets-footer {
         display: none;
     }
 
@@ -67,12 +110,6 @@
 }
 
 :host([theme="simple"]) {
-    col[data-col="0"], th[data-col="0"], td[data-col="0"] {
-
-    }
-    .ng-container-right {
-
-    }
     tr {
         height: 28px;
         min-height: 28px;
@@ -160,60 +197,16 @@
 }
 
 
-:host([theme="simple"]),
-:host([auto-height="true"]),
-:host([scroll-bar="none"]) {
-
-    nine-table-vscrollbar
-    nine-table-hscrollbar,
-    nine-table-sheet .ng-scroll-edge {
-        display: none;
-    }
-    nine-table-sheet {
-        --hscrollbar-height: 0px;
-        --vscrollbar-width: 0px;
-
-        .ng-sheet-body {
-            overflow-y: auto;
-            overflow-x: auto;
-            scrollbar-width: thin;
-            scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
-        }
-
-        .ng-sheet-body::-webkit-scrollbar {
-            display: block;
-            width: 6px;
-            height: 6px;
-        }
-
-        .ng-sheet-body::-webkit-scrollbar-track {
-            background: transparent;
-        }
-
-        .ng-sheet-body::-webkit-scrollbar-thumb {
-            background: rgba(0, 0, 0, 0.15);
-            border-radius: 3px;
-        }
-
-        .ng-sheet-body::-webkit-scrollbar-thumb:hover {
-            background: rgba(0, 0, 0, 0.3);
-        }
-    }
-}
-
-
 :host([theme="dark"]) {
     --cell-selection-bg: rgba(59, 130, 246, 0.18);
     --cell-selection-border-color: #3b82f6;
 
-    --hscrollbar-height: 16px;
-    --vscrollbar-width: 16px;
-
     --cell-input-border-color: #4b5563;
-    --cell-input-bg: transparent;
-    --cell-input-color: #f9fafb;
+    --cell-input-bg: #25252b;
     --cell-input-readonly-bg: #18202f;
     --cell-input-btn-bg: #374151;
+    --cell-input-color: #f9fafb;
+    --cell-disable-color: #666;
 
     --checkbox-bg: #202026;
     --checkbox-border-color: #5c5c6b;
@@ -317,23 +310,29 @@
         --td-border-bottom: 1px solid #2f2f2f;
     }
 
-    nine-table-hscrollbar {
-        --hscrollbar-background: #202026;
-        --hscrollbar-border-top: 2px solid darkcyan;
-        --hscrollbar-button-background: #2e2e36;
-        --hscrollbar-track-background: #1d1d22;
-        --hscrollbar-thumb-background: #464652;
-        --hscrollbar-thumb-hover-background: #5c5c6b;
-    }
+    --scrollbar-border-color: #222;
+    --scrollbar-edge-bg: #202026;
+    --scrollbar-icon-color: #9ca3af;
 
-    nine-table-vscrollbar {
-        --vscrollbar-background: #202026;
-        --vscrollbar-border-top: 2px solid #3c3c3c;
-        --vscrollbar-button-background: #2e2e36;
-        --vscrollbar-track-background: #1d1d22;
-        --vscrollbar-thumb-background: #464652;
-        --vscrollbar-thumb-hover-background: #5c5c6b;
-    }
+    --hscrollbar-background: #202026;
+    --hscrollbar-border-top: 1px solid var(--scrollbar-border-color);
+    --hscrollbar-button-background: #202026;
+    --hscrollbar-button-hover-bg: rgba(255, 255, 255, 0.08);
+    --hscrollbar-button-active-bg: rgba(255, 255, 255, 0.16);
+    --hscrollbar-track-background: #1d1d22;
+    --hscrollbar-thumb-background: rgba(255, 255, 255, 0.24);
+    --hscrollbar-thumb-hover-background: rgba(255, 255, 255, 0.45);
+
+    --vscrollbar-background: #202026;
+    --vscrollbar-border-top: 1px solid var(--scrollbar-border-color);
+    --vscrollbar-border-left: 1px solid var(--scrollbar-border-color);
+    --vscrollbar-button-background: #202026;
+    --vscrollbar-button-hover-bg: rgba(255, 255, 255, 0.08);
+    --vscrollbar-button-active-bg: rgba(255, 255, 255, 0.16);
+    --vscrollbar-track-background: #1d1d22;
+    --vscrollbar-thumb-background: rgba(255, 255, 255, 0.24);
+    --vscrollbar-thumb-hover-background: rgba(255, 255, 255, 0.45);
+
 
     tfoot {
         & tr:first-child {
@@ -367,6 +366,23 @@
         --sheets-footer-tab-item-active-color: #f9fafb;
         --sheets-footer-tab-item-active-background: #2e2e36;
         --sheets-footer-tab-item-active-border-bottom: 2px solid #22c55e;
+    }
+}
+
+
+:host([theme="dark"][native-scrolling="true"]) {
+    nine-table-sheet {
+        .ng-sheet-body, .ng-container-body {
+            scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+        }
+
+        .ng-sheet-body::-webkit-scrollbar-thumb, .ng-container-body::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .ng-sheet-body::-webkit-scrollbar-thumb:hover, .ng-container-body::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.35);
+        }
     }
 }
 

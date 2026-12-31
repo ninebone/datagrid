@@ -112,7 +112,6 @@ export class NineTableVScrollBar extends HTMLElement {
         const rawContentHeight = contentHeight;
 
         const needsVScroll = (rawContentHeight > viewHeight);
-
         this.#sheet.classList.toggle('vscroll-visible', needsVScroll);
 
         if (!needsVScroll) {

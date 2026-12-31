@@ -34,9 +34,14 @@ class CellInputNumber extends EditableCellElement
 	};
 
 	#renderer = () => {
+		const placeholder = this.cell.getAttribute("placeholder") ?? "";
+		const placeholderAttr = placeholder ? `placeholder=" "` : "";
+		const labelHtml = placeholder ? `<label for="_text">${placeholder}</label>` : "";
+
 		this.innerHTML = `
-          <input type="text" name="_text" ondragstart="return false;">
-       `;
+			<input type="text" name="_text" ${placeholderAttr} ondragstart="return false;">
+			${labelHtml}
+		`;
 	};
 
 	#initEvent = () => {
@@ -53,9 +58,10 @@ class CellInputNumber extends EditableCellElement
 			this.sheet.rowManager.refresh(true);
 		});
 
+		/**
 		this.#target.addEventListener("focus", (e) => {
 			e.target.select();
-		});
+		}); */
 	};
 
 	#validate = () => {
