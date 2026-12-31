@@ -83,7 +83,6 @@ export class CellComboPanel extends HTMLElement {
 					visibleCols.forEach(($el, i) => {
 						const w = i === visibleCols.length - 1 ? equalWidth + remainder : equalWidth;
 						$el.style.width = $el.style.minWidth = $el.style.maxWidth = `${w}px`;
-						console.log($el, w);
 					});
 				}
 

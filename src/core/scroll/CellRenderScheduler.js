@@ -456,7 +456,7 @@ export class CellRenderScheduler {
             cell.dataset.row = row;
 
             // 교체된 셀의 이전 캐시 무효화 후 재조회
-            cell._customComp = undefined;
+            //cell._customComp = undefined;
             this.#getCellCustomComp(cell)?.refresh?.();
             refreshedCount++;
         }

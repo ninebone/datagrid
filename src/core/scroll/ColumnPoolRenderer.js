@@ -606,8 +606,9 @@ export class ColumnPoolRenderer {
 
             if (!tmpl) return;
 
-            const nextCells = Array.from(tmpl.children).map((cell) => cell.cloneNode(true));
-            $tr.replaceChildren(...nextCells);
+            //const nextCells = Array.from(tmpl.children).map((cell) => cell.cloneNode(true));
+            //$tr.replaceChildren(...nextCells);
+            this.#patchRowCells($tr, tmpl);
         });
 
         // 2. thead.foot 그룹 행 셀 교체
@@ -619,14 +620,61 @@ export class ColumnPoolRenderer {
                 const tmpl = groupTemplates[idx % groupTemplates.length];
                 if (!tmpl) return;
 
-                const nextCells = Array.from(tmpl.children).map((cell) => cell.cloneNode(true));
-                $tr.replaceChildren(...nextCells);
+                //const nextCells = Array.from(tmpl.children).map((cell) => cell.cloneNode(true));
+                //$tr.replaceChildren(...nextCells);
+                this.#patchRowCells($tr, tmpl);
             });
         }
 
         return true;
     };
 
+    #patchRowCells = ($tr, tmpl) => {
+        const nextTemplates = Array.from(tmpl.children);
+
+        // 기존 일반 셀(data-col 기준)과 스페이서 맵핑
+        const existingByCol = new Map();
+        let existingLeftSpacer = null;
+        let existingRightSpacer = null;
+
+        for (const el of Array.from($tr.children)) {
+            const spacer = el.dataset.spacer;
+            if (spacer === 'left') existingLeftSpacer = el;
+            else if (spacer === 'right') existingRightSpacer = el;
+            else if (el.dataset.col !== undefined) {
+                existingByCol.set(el.dataset.col, el);
+            }
+        }
+
+        const fragment = document.createDocumentFragment();
+
+        for (const tmplCell of nextTemplates) {
+            const spacer = tmplCell.dataset.spacer;
+
+            if (spacer === 'left') {
+                fragment.appendChild(existingLeftSpacer || tmplCell.cloneNode(true));
+                continue;
+            }
+            if (spacer === 'right') {
+                fragment.appendChild(existingRightSpacer || tmplCell.cloneNode(true));
+                continue;
+            }
+
+            const colKey = tmplCell.dataset.col;
+            const reused = colKey !== undefined ? existingByCol.get(colKey) : null;
+
+            if (reused) {
+                // colSpan/rowSpan이 달라진 경우(group-by 등)만 동기화
+                if (reused.colSpan !== tmplCell.colSpan) reused.colSpan = tmplCell.colSpan;
+                if (reused.rowSpan !== tmplCell.rowSpan) reused.rowSpan = tmplCell.rowSpan;
+                fragment.appendChild(reused);
+            } else {
+                fragment.appendChild(tmplCell.cloneNode(true));
+            }
+        }
+
+        $tr.replaceChildren(fragment);
+    };
 
     applyHeaderFooterVirtualRows = (range = null) => {
         range ??= this.#range ?? this.#virtualizer.getCurrentRange();

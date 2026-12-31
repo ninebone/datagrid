@@ -362,7 +362,7 @@ export class NineTableSheet extends HTMLElement {
 
     generate = () => {
 
-        this.#columnVirtualizer = new ColumnVirtualizer(this);
+        this.#columnVirtualizer = new ColumnVirtualizer(this, 6);
         this.#columnVirtualizer.initialize();
 
         this.#columnPoolRenderer = new ColumnPoolRenderer(this);
@@ -519,6 +519,8 @@ export class NineTableSheet extends HTMLElement {
         if (bodyViewport) bodyViewport.scrollTop = scrollTop;
     };
 
+    #hScrollRaf = null; // 클래스 상단 필드에 추가
+
     #init = () => {
 
         this.#render();
@@ -538,13 +540,22 @@ export class NineTableSheet extends HTMLElement {
             this.#sorting = new Sorting(this);
         }
 
-        this.#elements.mainBody.addEventListener('scroll', (e) => {
-            this.querySelectorAll("nine-table-filter-panel,cell-combo-panel").forEach($el => {
-                $el.classList.remove('active');
+
+
+        // #init() 내부
+        this.#elements.mainBody.addEventListener('scroll', () => {
+            if (this.#hScrollRaf !== null) return;
+
+            this.#hScrollRaf = requestAnimationFrame(() => {
+                this.#hScrollRaf = null;
+
+                this.querySelectorAll("nine-table-filter-panel,cell-combo-panel").forEach($el => {
+                    $el.classList.remove('active');
+                });
+                this.syncHorizontalVirtualization();
+                this.#elements.hscrollbar?.refresh();
             });
-            this.syncHorizontalVirtualization();
-            this.querySelector("nine-table-hscrollbar").refresh();
-        });
+        }, { passive: true });
     };
 
 
@@ -731,9 +742,6 @@ export class NineTableSheet extends HTMLElement {
         // 셀 컴포넌트 캐시 무효화 후 현재 보이는 행/셀 재바인딩
         this.#rowManager.cellScheduler.invalidateColWidths();
         this.#rowManager.cellScheduler.refreshHorizontal(true);
-        this.#rowManager.rowPool.refreshFixed();
-
-        // 추가: 새로 교체된 thead / tfoot 셀 컴포넌트 재렌더링
         this.#rowManager.rowPool.refreshFixed();
     };
 
