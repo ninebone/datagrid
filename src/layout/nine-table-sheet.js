@@ -731,6 +731,7 @@ export class NineTableSheet extends HTMLElement {
         // 셀 컴포넌트 캐시 무효화 후 현재 보이는 행/셀 재바인딩
         this.#rowManager.cellScheduler.invalidateColWidths();
         this.#rowManager.cellScheduler.refreshHorizontal(true);
+        this.#rowManager.rowPool.refreshFixed();
 
         // 추가: 새로 교체된 thead / tfoot 셀 컴포넌트 재렌더링
         this.#rowManager.rowPool.refreshFixed();

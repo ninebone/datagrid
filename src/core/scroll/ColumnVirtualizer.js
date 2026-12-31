@@ -247,6 +247,23 @@ export class ColumnVirtualizer {
     };
 
     /**
+     * 특정 논리 컬럼(data-col)의 body 내 픽셀 위치/너비 반환
+     */
+    getColumnMetrics = (dataCol) => {
+        const idx = this.#columns.findIndex(col => col.index === dataCol);
+        if (idx === -1) return null;
+
+        const left = this.#offsets[idx];
+        const width = this.#columns[idx].width;
+        return {
+            index: dataCol,
+            arrayIndex: idx,
+            left,
+            right: left + width,
+            width
+        };
+    };
+    /**
      * 컬럼 너비 변경 시 재계산
      */
     invalidate = () => {

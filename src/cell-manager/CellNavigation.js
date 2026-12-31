@@ -7,6 +7,8 @@ export class CellNavigation {
 	#currentCell = null;
 	#currentTr = null;
 
+	#isMovingV = false;
+
 	constructor(sheet) {
 		this.#sheet = sheet;
 		this.#host = sheet.getRootNode().host;
@@ -50,90 +52,200 @@ export class CellNavigation {
 		return this.#sheet.querySelectorAll('.ng-container-body tbody.body tr');
 	}
 
-	#moveCellH = (e, cell) => {
-		if (!cell) return;
+	// CellNavigation.js 내부 헬퍼 추가
+	#getOrderedVisibleCols = () => {
+		const table = this.#sheet.sourceTable;
+		if (!table) return [];
 
+		const left = [];
+		const body = [];
+		const right = [];
+
+		const cols = table.querySelectorAll('colgroup col');
+		for (let i = 0; i < cols.length; i++) {
+			const col = cols[i];
+			if (col.style.display === 'none' || col.hidden) continue;
+
+			const dataCol = parseInt(col.dataset.col, 10);
+			const index = Number.isInteger(dataCol) && dataCol >= 0 ? dataCol : i;
+			const fixed = col.getAttribute('fixed');
+
+			if (fixed === 'left') left.push({ index, fixed: 'left' });
+			else if (fixed === 'right') right.push({ index, fixed: 'right' });
+			else body.push({ index, fixed: null });
+		}
+
+		return [...left, ...body, ...right];
+	};
+
+	#ensureColumnVisible = (targetCol) => {
+		const virtualizer = this.#sheet.columnVirtualizer;
 		const hViewport = this.#getHViewport();
-		if (hViewport) {
-			const cellRect = cell.getBoundingClientRect();
-			const viewportRect = hViewport.getBoundingClientRect();
+		if (!virtualizer || !hViewport) return;
 
-			const isLeftVisible = cellRect.left >= viewportRect.left;
-			const isRightVisible = cellRect.right <= viewportRect.right;
+		const metrics = virtualizer.getColumnMetrics(targetCol);
+		// fixed(left/right) 컬럼이면 스크롤 건드리지 않음
+		if (!metrics) return;
 
-			switch (e.code) {
-				case "Tab":
-					if (e.shiftKey) {
-						if (!isLeftVisible) cell.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-					} else {
-						if (!isRightVisible) cell.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-					}
-					break;
-				case "ArrowRight":
-					if (!isRightVisible || !isLeftVisible) {
-						cell.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-					}
-					break;
-				case "ArrowLeft":
-					if (!isLeftVisible) {
-						cell.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-					}
-					break;
+		const viewLeft = hViewport.scrollLeft;
+		const viewRight = viewLeft + hViewport.clientWidth;
+
+		let nextScrollLeft = viewLeft;
+
+		if (metrics.left < viewLeft) {
+			nextScrollLeft = metrics.left;
+		} else if (metrics.right > viewRight) {
+			nextScrollLeft = metrics.right - hViewport.clientWidth;
+		}
+
+		if (nextScrollLeft !== viewLeft) {
+			hViewport.scrollLeft = Math.max(0, nextScrollLeft);
+			// rAF/scroll 이벤트 기다리지 않고 즉시 동기화
+			this.#sheet.syncHorizontalVirtualization?.();
+		}
+	};
+
+	#queryCellByMatrixRowAndCol = (matrixRow, col, dataIndex, targetFixed = null) => {
+		const roots =
+			targetFixed === 'left'
+				? [this.#sheet.querySelector('.ng-container-left'), this.#sheet]
+				: targetFixed === 'right'
+					? [this.#sheet.querySelector('.ng-container-right'), this.#sheet]
+					: [this.#sheet];
+
+		for (const root of roots) {
+			if (!root) continue;
+
+			// 1. 정확 일치
+			let cell = root.querySelector(
+				`tbody tr[data-matrix-row="${matrixRow}"] td[data-col="${col}"]`
+			);
+			if (cell) return cell;
+
+			// 2. group-by 등 colSpan 병합 셀 대응 (예: col 0, colSpan="2"가 col 1도 커버)
+			const rowCells = root.querySelectorAll(
+				`tbody tr[data-matrix-row="${matrixRow}"] td[data-col]`
+			);
+			for (const td of rowCells) {
+				const c = parseInt(td.dataset.col, 10);
+				const span = parseInt(td.colSpan, 10) || 1;
+				if (!Number.isNaN(c) && col >= c && col < c + span) {
+					return td;
+				}
+			}
+
+			// 3. 같은 data-index 폴백
+			if (!Number.isNaN(dataIndex)) {
+				cell = root.querySelector(
+					`tbody tr[data-index="${dataIndex}"] td[data-col="${col}"]`
+				);
+				if (cell) return cell;
 			}
 		}
 
-		this.currentCell = cell;
-		const matrixRow = this.#currentTr.dataset.matrixRow;
-		this.#sheet.selection.setRange(matrixRow, cell.dataset.col, matrixRow, cell.dataset.col);
+		return null;
 	};
 
+	#moveCellHByDirection = (e, direction) => {
+		const curCol = parseInt(this.#currentCell.dataset.col, 10);
+		const colSpan = parseInt(this.#currentCell.colSpan, 10) || 1;
+		const matrixRow = parseInt(this.#currentTr.dataset.matrixRow, 10);
+		const dataIndex = parseInt(this.#currentTr.dataset.index, 10);
+
+		const orderedCols = this.#getOrderedVisibleCols();
+		if (orderedCols.length === 0) return;
+
+		// #moveCellHByDirection 내부
+		let targetCol = null;
+		let targetFixed = null;
+
+		if (direction === 'right') {
+			const minNextCol = curCol + colSpan;
+			const found = orderedCols.find(c => c.index >= minNextCol);
+			if (found) {
+				targetCol = found.index;
+				targetFixed = found.fixed;
+			}
+		} else {
+			for (let i = orderedCols.length - 1; i >= 0; i--) {
+				if (orderedCols[i].index < curCol) {
+					targetCol = orderedCols[i].index;
+					targetFixed = orderedCols[i].fixed;
+					break;
+				}
+			}
+		}
+		if (targetCol === null) return;
+
+		this.#ensureColumnVisible(targetCol);
+		const nextCell = this.#queryCellByMatrixRowAndCol(matrixRow, targetCol, dataIndex, targetFixed);
+		if (!nextCell) return;
+
+		// 3. 포커스 및 선택 영역 적용
+		this.currentCell = nextCell;
+		const nextMatrixRow = parseInt(this.#currentTr.dataset.matrixRow, 10);
+		this.#sheet.selection.setRange(nextMatrixRow, targetCol, nextMatrixRow, targetCol);
+	};
+
+
 	#moveCellV = (e, cell) => {
+		if (this.#isMovingV) return;
+
 		const isUp = e.code === "ArrowUp" || (e.code === "Enter" && e.shiftKey);
 		const bodyViewport = this.#getBodyViewport();
+		if (!bodyViewport || !this.#currentCell || !this.#currentTr) return;
 
-		// 1. 만약 다음 이동할 셀이 이미 DOM에 존재한다면
+		const curRow = parseInt(this.#currentTr.dataset.matrixRow, 10);
+		if (Number.isNaN(curRow)) return;
+
+		const curVirtualIdx = parseInt(this.#currentTr.dataset.virtualIndex, 10);
+		const targetVirtualIdx = Number.isNaN(curVirtualIdx)
+			? null
+			: (isUp ? curVirtualIdx - 1 : curVirtualIdx + 1);
+
+		const targetCol = cell
+			? parseInt(cell.dataset.col, 10)
+			: parseInt(this.#currentCell.dataset.col, 10);
+
+		const theadHeight = bodyViewport.querySelector('thead')?.offsetHeight || 0;
+		const tfootHeight = this.#sheet.querySelector('.ng-container-body tfoot')?.offsetHeight || 0;
+
+		// 1. 대상 셀이 이미 DOM에 있고 화면 안에 보이면 즉시 이동
 		if (cell) {
-			let isVisible = false;
-			if (bodyViewport) {
-				const cellRect = cell.getBoundingClientRect();
-				const viewportRect = bodyViewport.getBoundingClientRect();
+			const cellRect = cell.getBoundingClientRect();
+			const viewportRect = bodyViewport.getBoundingClientRect();
 
-				if (isUp) {
-					const theadHeight = bodyViewport.querySelector('thead')?.offsetHeight || 0;
-					isVisible = cellRect.top >= (viewportRect.top + theadHeight);
-				} else {
-					const tfootHeight = this.#sheet.querySelector('.ng-container-body tfoot')?.offsetHeight || 0;
-					isVisible = cellRect.bottom <= (viewportRect.bottom - tfootHeight);
-				}
-			} else {
-				isVisible = true;
-			}
+			const isVisible = isUp
+				? cellRect.top >= (viewportRect.top + theadHeight)
+				: cellRect.bottom <= (viewportRect.bottom - tfootHeight);
 
 			if (isVisible) {
 				this.currentCell = cell;
-				const matrixRow = this.#currentTr.dataset.matrixRow;
-				this.#sheet.selection.setRange(matrixRow, cell.dataset.col, matrixRow, cell.dataset.col);
+				const nextMatrixRow = parseInt(this.#currentTr.dataset.matrixRow, 10);
+				if (!Number.isNaN(nextMatrixRow)) {
+					this.#sheet.selection.setRange(
+						nextMatrixRow,
+						cell.dataset.col,
+						nextMatrixRow,
+						cell.dataset.col
+					);
+				}
 				return;
 			}
 		}
 
-		if (!bodyViewport) return;
-
-		const targetCell = cell || this.#currentCell;
-		if (!targetCell) return;
-
+		// 2. 스크롤이 필요한 경우 delta 및 targetMatrixRow 계산
+		const anchorCell = cell || this.#currentCell;
 		const viewportRect = bodyViewport.getBoundingClientRect();
-		const cellRect = targetCell.getBoundingClientRect();
-		const theadHeight = bodyViewport.querySelector('thead')?.offsetHeight || 0;
+		const cellRect = anchorCell.getBoundingClientRect();
 
 		let delta = 0;
 		let targetMatrixRow;
 
-		const curRow = parseInt(this.#currentTr.dataset.matrixRow, 10);
 		const $currentTd = this.#currentCell.closest('td');
 
 		if ($currentTd?.hasAttribute('suppress')) {
-			const rows = this.#sheet.view.getArray();
+			const rows = this.#sheet.view.getArray() || [];
 			const curIdx = parseInt(this.#currentTr.dataset.index, 10);
 			const curSuppress = parseInt($currentTd.getAttribute('suppress'), 10);
 			const templateLen = this.#sheet.template?.length || 1;
@@ -148,7 +260,7 @@ export class CellNavigation {
 				if (!Number.isNaN(lvl) && lvl <= curSuppress) {
 					const b = el.dataset.bind;
 					const expr = el.dataset.expr;
-					const fIdx = this.#host.fields.indexOf(b);
+					const fIdx = this.#host.fields?.indexOf(b) ?? -1;
 					suppressCols.push({ lvl, bind: b, expr, fIdx });
 				}
 			}
@@ -193,7 +305,6 @@ export class CellNavigation {
 			if (nextIdx < 0 || nextIdx >= rows.length) return;
 
 			const rowHeight = this.#sheet.rowManager?.getRowHeight?.() || this.#sheet.template?.height || 0;
-			const tfootHeight = this.#sheet.querySelector('.ng-container-body tfoot')?.offsetHeight || 0;
 			const visibleHeight = bodyViewport.clientHeight - theadHeight - tfootHeight;
 
 			let groupEndIdx = nextIdx;
@@ -223,23 +334,69 @@ export class CellNavigation {
 				delta = (cellRect.top - cellRect.height) - (viewportRect.top + theadHeight);
 			}
 
-			targetMatrixRow = curRow;
+			const nextTr = cell?.closest('tr');
+			const parsedNextMatrixRow = nextTr ? parseInt(nextTr.dataset.matrixRow, 10) : NaN;
+			targetMatrixRow = !Number.isNaN(parsedNextMatrixRow) ? parsedNextMatrixRow : curRow;
 		}
 
-		const targetCol = cell ? parseInt(cell.dataset.col, 10) : parseInt(this.#currentCell.dataset.col, 10);
+		if (Number.isNaN(targetCol)) return;
+
+		this.#isMovingV = true;
 
 		if (delta !== 0) {
-			bodyViewport.scrollTop += delta;
+			const maxScrollTop = Math.max(0, bodyViewport.scrollHeight - bodyViewport.clientHeight);
+			const nextScrollTop = Math.min(maxScrollTop, Math.max(0, bodyViewport.scrollTop + delta));
+			bodyViewport.scrollTop = nextScrollTop;
 		}
 
-		setTimeout(() => {
-			const $nextCell = this.#sheet.querySelector(`tbody.body tr[data-matrix-row="${targetMatrixRow}"] td[data-col="${targetCol}"]`);
+		const waitMs = $currentTd?.hasAttribute('suppress') ? 50 : 16;
 
-			if ($nextCell) {
-				this.currentCell = $nextCell;
-				this.#sheet.selection.setRange(targetMatrixRow, $nextCell.dataset.col, targetMatrixRow, $nextCell.dataset.col);
-			}
-		}, $currentTd?.hasAttribute('suppress') ? 50 : 0);
+		setTimeout(() => {
+			requestAnimationFrame(() => {
+				try {
+					let $nextCell = null;
+
+					// 1순위: group-by / 일반 행 모두 통일되는 virtualIndex 기준 조회
+					if (targetVirtualIdx !== null) {
+						const $targetTr = this.#sheet.querySelector(
+							`tbody tr[data-virtual-index="${targetVirtualIdx}"]`
+						);
+						if ($targetTr && !$targetTr.classList.contains('hidden')) {
+							const trMatrixRow = parseInt($targetTr.dataset.matrixRow, 10);
+							if (!Number.isNaN(trMatrixRow)) {
+								$nextCell = this.#getCellInRow($targetTr, trMatrixRow, targetVirtualIdx, targetCol);
+							}
+						}
+					}
+
+					// 2순위: matrixRow + colSpan 대응 폴백
+					if (!$nextCell && !Number.isNaN(targetMatrixRow)) {
+						$nextCell = this.#queryCellByMatrixRowAndCol(
+							targetMatrixRow,
+							targetCol,
+							targetVirtualIdx ?? NaN,
+							null
+						);
+					}
+
+					if ($nextCell) {
+						const nextTr = $nextCell.closest('tr');
+						const nextMatrixRow = parseInt(nextTr?.dataset.matrixRow, 10);
+						if (Number.isNaN(nextMatrixRow)) return;
+
+						this.currentCell = $nextCell;
+						this.#sheet.selection.setRange(
+							nextMatrixRow,
+							$nextCell.dataset.col,
+							nextMatrixRow,
+							$nextCell.dataset.col
+						);
+					}
+				} finally {
+					this.#isMovingV = false;
+				}
+			});
+		}, waitMs);
 	};
 
 	moveCell = (e) => {
@@ -260,92 +417,41 @@ export class CellNavigation {
 			return;
 		}
 
-		let nextCell;
-		switch (e.code) {
-			case "Tab":
-				nextCell = e.shiftKey ? this.#getPreviousCell() : this.#getNextCell();
-				break;
-			case "ArrowRight":
-				nextCell = this.#getNextCell();
-				break;
-			case "ArrowLeft":
-				nextCell = this.#getPreviousCell();
-				break;
-			case "Enter":
-				nextCell = e.shiftKey ? this.#getUpCell() : this.#getDownCell();
-				break;
-			case "ArrowDown":
-				nextCell = this.#getDownCell();
-				break;
-			case "ArrowUp":
-				nextCell = this.#getUpCell();
-				break;
+		// 가로 이동: 가상화 대응 논리 컬럼 이동 분기
+		if (["ArrowLeft", "ArrowRight", "Tab"].includes(e.code)) {
+			e.preventDefault();
+
+			const direction =
+				e.code === "ArrowLeft" || (e.code === "Tab" && e.shiftKey)
+					? "left"
+					: "right";
+
+			this.#moveCellHByDirection(e, direction);
+			return;
 		}
 
-		e.preventDefault();
+		// 세로 이동
+		if (["Enter", "ArrowUp", "ArrowDown"].includes(e.code)) {
+			e.preventDefault();
 
-		if (["ArrowLeft", "ArrowRight", "Tab"].includes(e.code)) {
-			this.#moveCellH(e, nextCell);
-		} else if (["Enter", "ArrowUp", "ArrowDown"].includes(e.code)) {
+			// 스크롤 중 DOM 풀이 재사용된 틈의 중복 진입 차단
+			if (this.#isMovingV) return;
+
+			let nextCell;
+			switch (e.code) {
+				case "Enter":
+					nextCell = e.shiftKey ? this.#getUpCell() : this.#getDownCell();
+					break;
+				case "ArrowDown":
+					nextCell = this.#getDownCell();
+					break;
+				case "ArrowUp":
+					nextCell = this.#getUpCell();
+					break;
+			}
+
 			this.#moveCellV(e, nextCell);
 		}
-	};
-
-	#getNextCell = () => {
-		const col = parseInt(this.#currentCell.dataset.col, 10);
-		const colSpan = parseInt(this.#currentCell.colSpan, 10) || 1;
-		const nextCol = col + colSpan;
-
-		// 1. 현재 tr의 cells에서 즉시 찾기 (querySelector 제거)
-		const cells = this.#currentTr.cells;
-		for (let i = 0; i < cells.length; i++) {
-			const c = cells[i];
-			if (c.tagName === 'TD' && parseInt(c.dataset.col, 10) === nextCol) {
-				return c;
-			}
-		}
-
-		// 2. 고정 영역 / 멀티 로우 폴백
-		const dataIndex = parseInt(this.#currentTr.dataset.index, 10);
-		const matrixRow = parseInt(this.#currentTr.dataset.matrixRow, 10);
-		let nextCell = this.#sheet.querySelector(`tbody tr[data-matrix-row="${matrixRow}"] td[data-col="${nextCol}"]`);
-		if (!nextCell) {
-			nextCell = this.#sheet.querySelector(`tbody tr[data-index="${dataIndex}"] td[data-col="${nextCol}"]`);
-		}
-		return nextCell;
-	};
-
-	#getPreviousCell = () => {
-		const col = parseInt(this.#currentCell.dataset.col, 10);
-
-		// 1. 현재 tr의 cells에서 col보다 작은 가장 큰 data-col TD를 1회 순회로 찾기
-		const cells = this.#currentTr.cells;
-		let bestCell = null;
-		let bestCol = -1;
-
-		for (let i = 0; i < cells.length; i++) {
-			const c = cells[i];
-			if (c.tagName !== 'TD') continue;
-			const cCol = parseInt(c.dataset.col, 10);
-			if (cCol < col && cCol > bestCol) {
-				bestCol = cCol;
-				bestCell = c;
-			}
-		}
-		if (bestCell) return bestCell;
-
-		// 2. 고정 영역(left) / 멀티 로우 폴백
-		const dataIndex = parseInt(this.#currentTr.dataset.index, 10);
-		const matrixRow = parseInt(this.#currentTr.dataset.matrixRow, 10);
-		for (let i = col - 1; i >= 0; i--) {
-			let nextCell = this.#sheet.querySelector(`tbody tr[data-matrix-row="${matrixRow}"] td[data-col="${i}"]`);
-			if (!nextCell) {
-				nextCell = this.#sheet.querySelector(`tbody tr[data-index="${dataIndex}"] td[data-col="${i}"]`);
-			}
-			if (nextCell) return nextCell;
-		}
-
-		return null;
 	};
 
 	#isHiddenCell = (cell) => {
@@ -358,7 +464,6 @@ export class CellNavigation {
 			const curVirtualIdx = parseInt(this.#currentTr?.dataset.virtualIndex, 10);
 			const isUp = direction === 'up';
 
-			// 1. 전체 가상 데이터 기준 마지막/첫 행이면 무조건 정지
 			if (!Number.isNaN(curVirtualIdx)) {
 				if (!isUp && curVirtualIdx >= viewItems.length - 1) return null;
 				if (isUp && curVirtualIdx <= 0) return null;
@@ -373,6 +478,16 @@ export class CellNavigation {
 				}
 			}
 
+			// 핵심: DOM 풀 순서가 아닌 실제 논리 행(virtualIndex -> matrixRow) 순으로 정렬
+			visibleTrs.sort((a, b) => {
+				const va = parseInt(a.dataset.virtualIndex, 10);
+				const vb = parseInt(b.dataset.virtualIndex, 10);
+				if (!Number.isNaN(va) && !Number.isNaN(vb) && va !== vb) {
+					return va - vb;
+				}
+				return parseInt(a.dataset.matrixRow, 10) - parseInt(b.dataset.matrixRow, 10);
+			});
+
 			const curMatrixRow = parseInt(this.#currentTr.dataset.matrixRow, 10);
 			let curIdx = -1;
 			for (let i = 0; i < visibleTrs.length; i++) {
@@ -385,7 +500,6 @@ export class CellNavigation {
 
 			const step = isUp ? -1 : 1;
 
-			// 2. DOM 풀 끝단인데 뷰포트 스크롤도 바닥/천장이면 정지
 			const bodyViewport = this.#getBodyViewport();
 			if (bodyViewport) {
 				const maxScrollTop = Math.max(0, bodyViewport.scrollHeight - bodyViewport.clientHeight);
@@ -471,61 +585,6 @@ export class CellNavigation {
 		return this.#findCell(matrixRow + rowSpan, col, "down");
 	};
 
-	#isCellAboveVisible = (cell) => {
-		const bodyViewport = this.#getBodyViewport();
-		if (!bodyViewport || !cell) return true;
-
-		const cellRect = cell.getBoundingClientRect();
-		const viewportRect = bodyViewport.getBoundingClientRect();
-		const theadHeight = bodyViewport.querySelector('thead')?.offsetHeight || 0;
-
-		return cellRect.top >= (viewportRect.top + theadHeight);
-	};
-
-	#isCellBelowVisible = (cell) => {
-		const bodyViewport = this.#getBodyViewport();
-		if (!bodyViewport || !cell) return true;
-
-		const cellRect = cell.getBoundingClientRect();
-		const viewportRect = bodyViewport.getBoundingClientRect();
-		const tfootHeight = this.#sheet.querySelector('.ng-container-body tfoot')?.offsetHeight || 0;
-		return cellRect.bottom <= (viewportRect.bottom - tfootHeight);
-	};
-
-	#isCellLeftVisible = (cell) => {
-		const hViewport = this.#getHViewport();
-		if (!hViewport || !cell) return true;
-
-		const cellRect = cell.getBoundingClientRect();
-		const viewportRect = hViewport.getBoundingClientRect();
-
-		return cellRect.left >= viewportRect.left;
-	};
-
-	#isCellRightVisible = (cell) => {
-		const hViewport = this.#getHViewport();
-		if (!hViewport || !cell) return true;
-
-		const cellRect = cell.getBoundingClientRect();
-		const viewportRect = hViewport.getBoundingClientRect();
-
-		return cellRect.right <= viewportRect.right;
-	};
-
-	#isCellVisible = (cell) => {
-		return this.#isCellAboveVisible(cell) &&
-			this.#isCellBelowVisible(cell) &&
-			this.#isCellLeftVisible(cell) &&
-			this.#isCellRightVisible(cell);
-	};
-
-	#getVisibleRowCount = () => {
-		const bodyViewport = this.#getBodyViewport();
-		const viewportHeight = bodyViewport.clientHeight - (bodyViewport.querySelector('thead')?.offsetHeight || 0);
-		const rowHeight = this.#sheet.rowManager.getRowHeight();
-
-		return Math.max(1, Math.floor(viewportHeight / rowHeight));
-	};
 
 	#initEvents() {
 		this.#sheet.addEventListener('mousedown', (e) => {
