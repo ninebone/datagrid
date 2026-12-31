@@ -45,7 +45,8 @@ export class CellComboPanel extends HTMLElement {
 
 
 		this.#grd.addEventListener(NINE_TABLE.EVENT.ROW_ADDED, () => {
-			setTimeout(() => {
+
+			requestAnimationFrame(() => {
 
 				this.style.opacity = "";
 				this.classList.add("active");
@@ -53,29 +54,62 @@ export class CellComboPanel extends HTMLElement {
 				this.#sheet.querySelectorAll('colgroup col').forEach(($el, idx) => {
 					const col = parseInt($el.dataset.col, 10);
 					if (col >= 2 && $el.style.display !== "none") {
-						this.#sheet.col.autoFit(col);
+						//this.#sheet.col.autoFit(col);
 					}
 				});
 
+
+				const bodyContainer = this.#sheet.querySelector('.ng-container-body');
+				const containerWidth = bodyContainer?.clientWidth || 0;
+
+				const visibleCols = Array.from(
+					this.#sheet.querySelectorAll('.ng-container-body colgroup col')
+				).filter(($el) => {
+					if ($el.style.display === 'none') return false;
+					if ($el.classList.contains('ng-col-spacer')) return false;
+					//if ($el.dataset.spacer || $el.getAttribute('data-col-spacer') === 'true') return false;
+					return true;
+				});
+
+				//console.log(this.#sheet.querySelector('.ng-container-body table .ng-col-spacer'));
+				//this.#sheet.querySelector('.ng-container-body table .ng-col-spacer').style.display = "none";
+				this.#sheet.querySelector('.ng-container-body table').style.display = "inline-block";
+				this.#sheet.querySelector('.ng-container-body table').style.width = `${containerWidth}px`;
+
+				if (containerWidth > 0 && visibleCols.length > 0) {
+					const equalWidth = Math.floor(containerWidth / visibleCols.length);
+					const remainder = containerWidth - equalWidth * visibleCols.length;
+
+					visibleCols.forEach(($el, i) => {
+						const w = i === visibleCols.length - 1 ? equalWidth + remainder : equalWidth;
+						$el.style.width = $el.style.minWidth = $el.style.maxWidth = `${w}px`;
+						console.log($el, w);
+					});
+				}
+
 				if (this.#parent.multi) {
-					const selectedKeys = this.#parent.value ? String(this.#parent.value).split(this.#parent.separator).map(s => s.trim()) : [];
+					const rawVal = this.#parent.value;
+					const selectedKeys = (rawVal !== null && rawVal !== undefined && rawVal !== "")
+						? String(rawVal).split(this.#parent.separator).map(s => s.trim())
+						: [];
 					const kIndex = this.#grd.fields.indexOf("k");
 					const chkIndex = this.#grd.fields.indexOf("CHK");
 
 					this.#grd.data.getArray().forEach(record => {
-						record.v[chkIndex] = (selectedKeys.includes(String(record.v[kIndex]))) ? "Y" : "N";
+						record.v[chkIndex] = selectedKeys.includes(String(record.v[kIndex])) ? "Y" : "N";
 					});
 
-					const index = this.#sheet.view.getArray().findIndex((record, idx) => {
-						return record.v[kIndex] === selectedKeys[0];
+					const index = this.#sheet.view.getArray().findIndex((record) => {
+						return selectedKeys.length > 0 && String(record.v[kIndex]) === selectedKeys[0];
 					});
 
 					this.#selectRow(index);
 				} else {
-					const currentValue = this.#parent.value;
+					const rawVal = this.#parent.value;
+					const currentValue = (rawVal !== null && rawVal !== undefined) ? String(rawVal) : "";
 					const kIndex = this.#grd.fields.indexOf("k");
-					const index = this.#sheet.view.getArray().findIndex((record, idx) => {
-						return record.v[kIndex] === currentValue;
+					const index = this.#sheet.view.getArray().findIndex((record) => {
+						return String(record.v[kIndex]) === currentValue;
 					});
 
 					this.#selectRow(index);
@@ -109,12 +143,24 @@ export class CellComboPanel extends HTMLElement {
 		const btnRect = $btn.getBoundingClientRect();
 		const sheetRect = $sheet.getBoundingClientRect();
 
-		const searchInputHeight = 32;
-		const h1 = (isDropDown ? (sheetRect.bottom - btnRect.bottom) : (btnRect.top - sheetRect.top)) - 5;
-		const h2 = (rows * this.#sheet.template.height) + (rows > this.#EXPAND_ROW_COUNT ? searchInputHeight : 0) + 2;
+		const $search = this.querySelector(".search-input");
+		const $footer = this.querySelector(".footer");
 
-		return Math.min(h1, h2);
-	}
+		const searchInputHeight =
+			rows > this.#EXPAND_ROW_COUNT
+				? ($search?.offsetHeight || parseFloat(getComputedStyle(this).getPropertyValue("--search-height")) || 0)
+				: 0;
+
+		const footerHeight =
+			this.#parent?.multi
+				? ($footer?.offsetHeight || parseFloat(getComputedStyle(this).getPropertyValue("--footer-height")) || 0)
+				: 0;
+
+		const h1 = (isDropDown ? (sheetRect.bottom - btnRect.bottom) : (btnRect.top - sheetRect.top)) - 5;
+		const h2 = (rows * this.#sheet.template.height) + searchInputHeight + footerHeight + 2;
+
+		return Math.min(h1, h2) + 1;
+	};
 
 	#calculatePanelLeft = ($btn) => {
 
@@ -403,7 +449,7 @@ export class CellComboPanel extends HTMLElement {
             <input type="text" name="_text" class="search-input" placeholder="Search..." />
             
             <nine-table-simple class="combo-list" theme="simple">
-                <table auto-fit-col="true">
+                <table auto-fit-col="false">
                     <colgroup>
                         <col width="30" fixed="left" />
                         <col width="100" />

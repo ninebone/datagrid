@@ -201,7 +201,7 @@ export class NineTableSheet extends HTMLElement {
 
             this.#adjustOverlay();
 
-            this.#colResizer?.refreshLayout();
+            //this.#colResizer.refreshLayout();
 
             this.#rowManager?.refresh();
         });

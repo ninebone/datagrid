@@ -59,6 +59,28 @@
 }
 
 
+.hidden {
+    display: none;
+}
+
+:host([theme="simple"]) {
+    .row-indicator-col {
+        width: 2px !important;
+        min-width: 2px !important;
+        max-width: 2px !important;
+    }
+    tr.selected {
+        td {
+            background-color: #ccc;
+        }
+    }
+    tr {
+        height: 28px;
+        min-height: 28px;
+        max-height: 28px;
+    }
+}
+
 :host([theme="simple"]) {
     .ng-part-header, .ng-part-footer,
     nine-table-toolbar,
@@ -109,13 +131,7 @@
     display: none;
 }
 
-:host([theme="simple"]) {
-    tr {
-        height: 28px;
-        min-height: 28px;
-        max-height: 28px;
-    }
-}
+
 
 :host(.combo-list) {
     :focus {

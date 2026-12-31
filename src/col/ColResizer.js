@@ -49,6 +49,8 @@ export class ColResizer {
     }
 
     refreshLayout(containerType = 'body') {
+        //console.trace("refreshLayout");
+
         const container = this.#sheet.querySelector(`.ng-container-${containerType}`);
         if (!container) return;
 
@@ -95,6 +97,8 @@ export class ColResizer {
     }
 
     setColumnWidth(colIndex, width, containerType = null) {
+        //console.log("setColumnWidth");
+
         const sourceCol = this.#sheet.source?.table?.querySelector(`colgroup col[data-col="${colIndex}"]`);
         const targetCol = sourceCol || this.#sheet.querySelector(`table colgroup col[data-col="${colIndex}"]`);
         if (!targetCol) return;
@@ -145,6 +149,7 @@ export class ColResizer {
     }
 
     autoFitWidth = () => {
+//console.log("autoFitWidth");
         const container = this.#sheet.querySelector('.ng-sheet-body .ng-container-body');
         if (!container) return;
 
