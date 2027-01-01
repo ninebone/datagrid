@@ -173,6 +173,17 @@ export class SheetAPI {
                 el.style.display = isVisible ? '' : 'none';
             });
             this.#sheet.rowManager?.refresh();
+        },
+
+
+        get: (options) => {
+            return this.#sheet.colManager.getColumns(options);
+        },
+        insert: (bind, tmpl, options) => {
+            this.#sheet.colManager.insertColumns(bind, tmpl, options);
+        },
+        remove: (bind) => {
+            this.#sheet.colManager.removeColumns(bind);
         }
     };
 

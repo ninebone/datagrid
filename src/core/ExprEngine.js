@@ -105,8 +105,8 @@ export class ExprEngine {
 
             return expr;
         } catch (e) {
-            if (String(expr).includes("getLabel")) {
-                console.trace("ExprEngine evaluation error:getLabel", expr, e);
+            if (String(expr).includes("Extra")) {
+                console.trace(expr, e);
             }
             return expr;
         }

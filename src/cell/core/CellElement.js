@@ -218,11 +218,10 @@ export class CellElement extends HTMLElement {
 
 		const expr = this.#cell.dataset.expr;
 		const bindKey = this.#cell.dataset.bind;
-		const row = parseInt(this.#cell.dataset.row, 10);
 
 		if (expr) {
 			try {
-				return this.#host.exprEngine.evaluate(expr, this.#tr.data, row, this.#tr.getAttribute("group-by"));
+				return this.#host.exprEngine.evaluate(expr, this.#tr.data, this.tr.index, this.#tr.getAttribute("group-by"));
 			} catch (e) {
 				return defaultValue;
 			}

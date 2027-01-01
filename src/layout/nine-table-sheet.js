@@ -1,8 +1,9 @@
 import { trace } from "@nopeer";
 import './nine-table-hscrollbar.js';
 import './nine-table-vscrollbar.js';
-import { RowManager } from '../core/RowManager.js';
-import { TableCompiler } from "./core/TableCompiler.js";
+import { RowManager } from '@/core/RowManager.js';
+import { ColManager } from '@/col/ColManager.js';
+import { TableCompiler } from "@/layout/core/TableCompiler.js";
 import { CellSelection } from "@/cell-manager/CellSelection.js";
 import { CellNavigation } from "@/cell-manager/CellNavigation.js";
 
@@ -41,6 +42,7 @@ export class NineTableSheet extends HTMLElement {
 
     #columnVirtualizer;
     #columnPoolRenderer;
+    #colManager;
 
 
 
@@ -70,6 +72,7 @@ export class NineTableSheet extends HTMLElement {
 
         this.#host = this.getRootNode().host;
         this.#rowManager = new RowManager(this);
+        this.#colManager = new ColManager(this);
 
         this.#api = new SheetAPI(this);
 
@@ -90,6 +93,8 @@ export class NineTableSheet extends HTMLElement {
     get colMover() { return this.#colMover; }
     get colFix() { return this.#colFix; }
     get rowManager() { return this.#rowManager; }
+    get colManager() { return this.#colManager; }
+    get colMover() { return this.#colMover; }
     get selection() { return this.#cellSelection; }
     get navigation() { return this.#cellNavigation; }
     get templateLength() { return this.#source.tbody.tr.length || 0; }
@@ -137,10 +142,10 @@ export class NineTableSheet extends HTMLElement {
     recompileAndRefresh() {
         if (!this.#source.table) return;
 
-        TableCompiler.recompile(this.#source.table);
-
         const compiledTable = this.#source.table;
-        // NineTableSheet.js - generateTemplate() 및 recompileAndRefresh() 내부
+        TableCompiler.recompile(compiledTable);
+
+        // 1. cellMatrix 재구성
         const theadTrs = compiledTable.querySelectorAll('thead tr');
         const bodyHeadTrs = compiledTable.querySelectorAll('tbody.head tr');
         const bodyTrs = compiledTable.querySelectorAll('tbody.body tr:not([group-by])');
@@ -155,32 +160,54 @@ export class NineTableSheet extends HTMLElement {
             tfoot: tfootTrs.length ? TableCompiler.buildCellMatrix(compiledTable, tfootTrs) : null,
         };
 
-        // 컬럼 위치 및 너비 캐시 갱신
-        this.#columnVirtualizer?.invalidate();
-
+        // 2. 기존 분할 table 제거 (실제 DOM 구조인 .ng-sheet-body 기준)
         ['left', 'right', 'body'].forEach(type => {
-            ['header', 'body', 'footer'].forEach(section => {
-                const container = this.querySelector(`.ng-sheet-${section} .ng-container-${type}`);
-                if (!container) return;
-                container.querySelectorAll('table').forEach(tbl => tbl.remove());
-            });
+            const container = this.querySelector(`.ng-sheet-body .ng-container-${type}`);
+            container?.querySelectorAll('table').forEach(tbl => tbl.remove());
         });
 
+        // 3. 분할 table 재생성 및 #elements 참조 갱신
         this.#renderSplitContainers();
 
+        ['left', 'body', 'right'].forEach(type => {
+            const prefix = `.ng-container-${type}`;
+            this.#elements[type] = {
+                thead: this.querySelector(`${prefix} thead`),
+                tbody: {
+                    head: this.querySelector(`${prefix} tbody.head`),
+                    body: this.querySelector(`${prefix} tbody.body`),
+                    foot: this.querySelector(`${prefix} tbody.foot`),
+                },
+                tfoot: this.querySelector(`${prefix} tfoot`),
+            };
+        });
+
+        // 4. 가상화/폭 캐시 갱신 및 수평 가상화 즉시 적용
+        this.#columnVirtualizer?.invalidate();
         this.#updateContainerWidths();
 
-        this.#rowManager.initialize();
+        const range = this.#columnVirtualizer?.getCurrentRange();
+        if (range) {
+            this.#columnPoolRenderer?.applyColgroup(range);
+            this.#columnPoolRenderer?.applyHeaderFooterVirtualRows(range);
+        }
+
+        this.#syncHeaderAndFooterHeights();
+
+        // 5. scroll 리스너 중복 없이 RowPool만 재구성
+        this.#rowManager.rowPool.updateRowCount();
+        this.#rowManager.rowPool.renderAll();
 
         if (this.isAutoFitCol) {
             this.autoFit(true);
         } else {
+            this.#colResizer?.refreshLayout('body');
             this.querySelector('nine-table-hscrollbar')?.refresh();
         }
 
         requestAnimationFrame(() => {
             this.#updateContainerWidths();
-            this.#rowManager?.refresh();
+            this.#rowManager?.refresh(true);
         });
     }
 
