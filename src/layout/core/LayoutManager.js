@@ -64,7 +64,7 @@ export class LayoutManager {
             <nine-table-toolbar></nine-table-toolbar>
     
             <nine-table-body>
-                <nine-table-summary></nine-table-summary>
+                <nine-layout-summary></nine-layout-summary>
                 <div class="ng-loading-bar"></div>
                 <nine-table-sheets>
                     <nine-table-sheets-body>

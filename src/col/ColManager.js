@@ -203,7 +203,22 @@ export class ColManager {
             colEls[delCol].remove();
         }
 
+        // ColManager.js - removeColumns() 내부
+        /**
+        const dirtyTypes = new Set();
+
+        for (const delCol of delCols) {
+            const colEl = colEls[delCol];
+            if (!colEl) {
+                throw new Error(`[ColManager] 삭제할 col 인덱스를 찾을 수 없습니다: ${delCol}`);
+            }
+            const fixed = colEl.getAttribute('fixed');
+            dirtyTypes.add(fixed === 'left' ? 'left' : fixed === 'right' ? 'right' : 'body');
+            colEl.remove();
+        } */
+
         this.#refresh(tbl);
+
         return true;
     }
 
@@ -479,9 +494,9 @@ export class ColManager {
         }
     }
 
-    #refresh(tbl) {
+    #refresh(tbl, dirtyTypes) {
         tbl.querySelector('.col-indicator-rowgroup')?.remove();
         PreCompiler.createColIndicator(tbl);
-        this.#sheet.recompileAndRefresh();
+        this.#sheet.recompileAndRefresh(dirtyTypes);
     }
 }

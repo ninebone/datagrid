@@ -1,6 +1,7 @@
 import { trace } from "@nopeer";
 import './nine-table-hscrollbar.js';
 import './nine-table-vscrollbar.js';
+import './nine-table-summary.js';
 import { RowManager } from '@/core/RowManager.js';
 import { ColManager } from '@/col/ColManager.js';
 import { TableCompiler } from "@/layout/core/TableCompiler.js";
@@ -43,9 +44,6 @@ export class NineTableSheet extends HTMLElement {
     #columnVirtualizer;
     #columnPoolRenderer;
     #colManager;
-
-
-
 
 
     #source = {
@@ -183,6 +181,7 @@ export class NineTableSheet extends HTMLElement {
         });
 
         // 4. 가상화/폭 캐시 갱신 및 수평 가상화 즉시 적용
+        this.#lastHorizontalRangeKey = null;
         this.#columnVirtualizer?.invalidate();
         this.#updateContainerWidths();
 
@@ -202,7 +201,7 @@ export class NineTableSheet extends HTMLElement {
             this.autoFit(true);
         } else {
             this.#colResizer?.refreshLayout('body');
-            this.querySelector('nine-table-hscrollbar')?.refresh();
+            this.#elements.hscrollbar?.refresh();
         }
 
         requestAnimationFrame(() => {
@@ -280,6 +279,18 @@ export class NineTableSheet extends HTMLElement {
         this.querySelector('nine-table-hscrollbar')?.refresh();
     }
 
+    #mountSummary = () => {
+        const $summary = this.querySelector('nine-table-summary');
+        const $caption = this.#source.table.querySelector(':scope > caption');
+        if ($caption) {
+            $summary.classList.remove('hidden');
+            $summary.replaceChildren(...Array.from($caption.childNodes).map((n) => n.cloneNode(true)));
+            $caption.remove();
+        } else {
+            $summary?.classList.add('hidden');
+        }
+    };
+
     generateTemplate = ($table, index) => {
 
         const activeParent = (v) => {
@@ -321,7 +332,7 @@ export class NineTableSheet extends HTMLElement {
             }
         };
 
-        const { matrix } = this.#source.cellMatrix.body;
+        //const { matrix } = this.#source.cellMatrix.body;
 
 
         this.querySelector(`.ng-container-body`).appendChild(this.#source.table);
@@ -388,6 +399,8 @@ export class NineTableSheet extends HTMLElement {
     };
 
     generate = () => {
+
+        this.#mountSummary();
 
         this.#columnVirtualizer = new ColumnVirtualizer(this, 6);
         this.#columnVirtualizer.initialize();
@@ -602,6 +615,8 @@ export class NineTableSheet extends HTMLElement {
                 </div>
                 <div class="ng-virtual-height-holder"></div>
             </div>
+            
+            <nine-table-summary class="hidden"></nine-table-summary>
 
             <div class="nodata-overlay">Data Not Found</div>
 
@@ -610,7 +625,6 @@ export class NineTableSheet extends HTMLElement {
             <div class="scroll-edge"></div>
             
             <nine-table-col-resizer-panel></nine-table-col-resizer-panel>
-            
             
             <div class="ng-col-mover-grip"></div>
             <div class="ng-col-mover-indi"></div>

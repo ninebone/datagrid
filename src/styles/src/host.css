@@ -79,6 +79,9 @@
         min-height: 28px;
         max-height: 28px;
     }
+    .ng-container-body {
+        overflow-x: hidden !important;
+    }
 }
 
 :host([theme="simple"]) {

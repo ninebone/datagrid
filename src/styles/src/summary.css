@@ -1,0 +1,7 @@
+nine-table-summary {
+    width: 100%;
+    grid-row: 2;
+    grid-column: 1;
+    display: flex;
+    overflow: hidden;
+}

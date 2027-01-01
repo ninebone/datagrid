@@ -291,6 +291,7 @@ export class ngData {
 						this.#cacheCount = rowCount;
 						this.#rowIndexDirty = true;
 
+						/**
 						this.#host.dispatchEvent(
 							new CustomEvent(NINE_TABLE.EVENT.ROW_ADDED, {
 								bubbles: true,
@@ -299,7 +300,12 @@ export class ngData {
 									rowId: rowCount > 0 ? processedArr[0].m._[NINE_TABLE.META.INDEX.ROWID] : null
 								}
 							})
-						);
+						); */
+
+						this.#emitDataMutation(NINE_TABLE.EVENT.ROW_ADDED, {
+							target: this.#host,
+							rowId: rowCount > 0 ? processedArr[0].m._[NINE_TABLE.META.INDEX.ROWID] : null
+						});
 					} else {
 						// [기존 경로] JSON 객체 또는 객체 배열 (빈 배열 포함)
 						if (!isArrayDS || dataSource.length > 0) {
@@ -597,6 +603,7 @@ export class ngData {
 			this.#invalidate();
 		}
 
+		/**
 		this.#host.dispatchEvent(
 			new CustomEvent(NINE_TABLE.EVENT.ROW_ADDED, {
 				bubbles: true,
@@ -605,7 +612,11 @@ export class ngData {
 					rowid: firstRowId
 				}
 			})
-		);
+		); */
+		this.#emitDataMutation(NINE_TABLE.EVENT.ROW_ADDED, {
+			target: this.#host,
+			rowId: firstRowId
+		});
 
 		return this.count() - 1;
 	};
@@ -653,10 +664,15 @@ export class ngData {
 
 		this.#invalidate();
 
+		/**
 		this.#host.dispatchEvent(new CustomEvent(NINE_TABLE.EVENT.ROW_ADDED, {
 			bubbles: true,
 			detail: { target: this.#host, rowid: processedArr.length > 0 ? processedArr[0].m._[NINE_TABLE.META.INDEX.ROWID] : null }
-		}));
+		})); */
+		this.#emitDataMutation(NINE_TABLE.EVENT.ROW_ADDED, {
+			target: this.#host,
+			rowId: processedArr.length > 0 ? processedArr[0].m._[NINE_TABLE.META.INDEX.ROWID] : null
+		});
 
 		return processedArr[0].m._[NINE_TABLE.META.INDEX.ROWID]; // 삽입된 실제 배열 인덱스 반환
 	};
@@ -715,13 +731,18 @@ export class ngData {
 			this.#invalidate();
 		}
 
+		/**
 		this.#host.dispatchEvent(new CustomEvent(NINE_TABLE.EVENT.ROW_ADDED, {
 			bubbles: true,
 			detail: {
 				target: this.#host,
 				rowid: copied[0].m._[ROWID_IDX]
 			}
-		}));
+		})); */
+		this.#emitDataMutation(NINE_TABLE.EVENT.ROW_ADDED, {
+			target: this.#host,
+			rowId: copied[0].m._[ROWID_IDX]
+		});
 
 		return copied.length;
 	};
@@ -785,10 +806,16 @@ export class ngData {
 		this.#resetCount();
 		this.#invalidate();
 
+		/**
 		this.#host.dispatchEvent(new CustomEvent(NINE_TABLE.EVENT.ROW_REMOVED, {
 			bubbles: true,
 			detail: { target: this.#host, rowId: targetIds.values().next().value ?? null }
-		}));
+		})); */
+
+		this.#emitDataMutation(NINE_TABLE.EVENT.ROW_REMOVED, {
+			target: this.#host,
+			rowId: targetIds.values().next().value ?? null
+		});
 
 		return removedCount;
 	};
@@ -878,9 +905,20 @@ export class ngData {
 			}
 		}
 
+		// update() 안 — setTimeout(() => { this.#invalidate(); }); 직전/직후
 		if (updatedCount > 0) {
 			setTimeout(() => {
 				this.#invalidate();
+
+				/**
+				this.#host.dispatchEvent(new CustomEvent(NINE_TABLE.EVENT.ROW_UPDATED ?? 'row-updated', {
+					bubbles: true,
+					detail: { target: this.#host, count: updatedCount }
+				})); */
+				this.#emitDataMutation(NINE_TABLE.EVENT.ROW_UPDATED, {
+					target: this.#host,
+					count: updatedCount
+				});
 			});
 		}
 
@@ -902,10 +940,35 @@ export class ngData {
 		const oldValue = rowData.v[COL_IDX];
 		if (oldValue !== value && updateState && rowData.m._[NINE_TABLE.META.INDEX.ROW_STATE] !== NINE_TABLE.ROW_STATE.INSERT) {
 			rowData.m._[NINE_TABLE.META.INDEX.ROW_STATE] = NINE_TABLE.ROW_STATE.UPDATE;
-		}
 
-		rowData.v[COL_IDX] = value;
+			rowData.v[COL_IDX] = value;
+
+			this.#emitDataMutation(NINE_TABLE.EVENT.ROW_UPDATED, {
+				target: this.#host,
+				count: 1
+			});
+		} else {
+			rowData.v[COL_IDX] = value;
+		}
 	};
+
+	#emitDataMutation(detailEvent, detail, emitSummary = true) {
+		this.#host.dispatchEvent(new CustomEvent(detailEvent, {
+			bubbles: true,
+			detail
+		}));
+
+		if (emitSummary) {
+			this.#host.dispatchEvent(new CustomEvent(NINE_TABLE.EVENT.DATA_CHANGED, {
+				bubbles: true,
+				detail: {
+					target: this.#host,
+					type: detailEvent,
+					...detail
+				}
+			}));
+		}
+	}
 
 	getChangedData = (rowState) => {
 

@@ -18,8 +18,10 @@ export const NINE_TABLE = {
     },
     EVENT: {
         LOAD: "load",
+        DATA_CHANGED: "data-changed",
         ROW_ADDED: "row-added",
         ROW_REMOVED: "row-removed",
+        ROW_UPDATED: "row-updated",
         CELL_BUTTON_CLICK:  "cell-button-click",
         CELL_LINK_CLICK:  "cell-link-click",
         CELL_CHANGED:  "cell-changed",
