@@ -405,10 +405,10 @@ export class PreCompiler {
         }
 
         if (colgroup.querySelectorAll('col').length === 0) {
-            const firstRow = tbl.querySelector('tbody tr');
+            const refRow = tbl.querySelector('tbody tr') || tbl.querySelector('thead tr:not(.col-indicator-rowgroup)');
             let colCount = 1;
-            if (firstRow) {
-                colCount = Array.from(firstRow.querySelectorAll('th, td')).reduce((sum, cell) => {
+            if (refRow) {
+                colCount = Array.from(refRow.querySelectorAll('th, td')).reduce((sum, cell) => {
                     return sum + (parseInt(cell.getAttribute('colspan') || cell.colSpan, 10) || 1);
                 }, 0);
             }

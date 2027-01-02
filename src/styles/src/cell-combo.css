@@ -4,17 +4,63 @@ cell-combo {
     --cell-combo-button-border-color: #eee;
     --cell-combo-button-bg-color: #f9f9f9;
     --cell-combo-button-color: #333333;
+
+    input[type="checkbox"]:checked {
+        background-color: var(--checkbox-checked-bg);
+        border: 1px solid var(--checkbox-checked-border);
+        border-color: var(--checkbox-checked-border);
+    }
+    input[type=checkbox] {
+        background-color: #f8f8ff;
+        border: 1px solid #999;
+    }
+
+    button.btn1 {
+        width: calc(100% - 24px);
+        border: 1px solid var(--cell-combo-button-border-color);
+        border-right: none;
+        border-top-left-radius: 3px;
+        border-bottom-left-radius: 3px;
+        text-align: left;
+        background-color: var(--cell-combo-bg);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        padding: 0 4px;
+        color: var(--cell-combo-color);
+    }
+    button.btn2 {
+        padding: 3px;
+        width: 24px;
+        border: 1px solid var(--cell-combo-button-border-color);
+        border-top-right-radius: 3px;
+        border-bottom-right-radius: 3px;
+        background-color: var(--cell-combo-button-bg-color);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #333;
+    }
+    button.btn2:after {
+        content: "";
+        color: var(--cell-combo-button-color);
+        border-top: 0.3em solid;
+        border-right: 0.3em solid transparent;
+        border-bottom: 0;
+        border-left: 0.3em solid transparent;
+    }
 }
 
 cell-combo-panel {
-    --panel-bg: #f1f3f5;
-    --panel-surface: #f0f0f0;
-    --panel-border: #ced4da;
-    --panel-text: #212529;
-    --panel-muted: #6c757d;
-    --panel-divider: #dee2e6;
-    --panel-accent: #495057;
-    --panel-accent-hover: #343a40;
+    --panel-bg: #f8f8ff;
+    --panel-surface: #e6ecf8;
+    --panel-border: #cfd3eb;
+    --panel-text: #26293d;
+    --panel-muted: #5f6885;
+    --panel-divider: #dce0f0;
+    --panel-accent: #4f80e1;
+    --panel-accent-hover: #3b6fd8;
+    --checkbox-checked-bg: #3b6fd8;
 
     z-index: 1000;
     position: absolute;
@@ -26,9 +72,9 @@ cell-combo-panel {
     color: var(--panel-text);
     overflow: hidden;
     box-shadow:
-	0 14px 30px -6px rgba(33, 37, 41, 0.28),
-	0 6px 12px -2px rgba(33, 37, 41, 0.16),
-	0 1px 3px rgba(33, 37, 41, 0.14);
+        0 14px 30px -6px rgba(31, 41, 61, 0.24),
+        0 6px 12px -2px rgba(31, 41, 61, 0.14),
+        0 1px 3px rgba(31, 41, 61, 0.1);
     display: none;
     flex-direction: column;
     padding: 0;
@@ -41,13 +87,14 @@ cell-combo-panel {
         display: flex;
     }
 
-    input[type="checkbox"] {
-        padding: 0;
-        width: 14px;
-        height: 14px;
-        margin: 0;
-        accent-color: var(--panel-accent);
-        cursor: pointer;
+    input[type="checkbox"]:checked {
+        background-color: var(--checkbox-checked-bg);
+        border: 1px solid var(--checkbox-checked-border);
+        border-color: var(--checkbox-checked-border);
+    }
+    input[type=checkbox] {
+        background-color: #f8f8ff;
+        border: 1px solid #999;
     }
 
     .search-input {
@@ -69,7 +116,7 @@ cell-combo-panel {
         }
 
         &:focus {
-            background: #f8f9fa;
+            background: #f8f8ff;
         }
     }
 
@@ -108,20 +155,20 @@ cell-combo-panel {
         button {
             height: 26px;
             padding: 0 12px;
-            background: linear-gradient(180deg, #6c757d 0%, #495057 100%);
-            color: #f8f9fa;
+            background: linear-gradient(180deg, #5d8ce6 0%, #3b6fd8 100%);
+            color: #f8f8ff;
             font-size: 12px;
             font-weight: 500;
-            border: 1px solid #343a40;
+            border: 1px solid #2f5ec4;
             border-radius: 0;
             cursor: pointer;
 
             &:hover {
-                background: linear-gradient(180deg, #7c858e 0%, #565e66 100%);
+                background: linear-gradient(180deg, #6b97ea 0%, #4f80e1 100%);
             }
 
             &:active {
-                background: linear-gradient(180deg, #343a40 0%, #495057 100%);
+                background: linear-gradient(180deg, #2b54ad 0%, #3b6fd8 100%);
             }
         }
     }
@@ -130,26 +177,6 @@ cell-combo-panel {
         display: flex;
     }
 }
-
-
-cell-combo-panel.active {
-    display: flex;
-}
-
-cell-combo-panel.expand {
-    input {
-        display: block;
-    }
-}
-
-
-cell-combo-panel.multi {
-    .footer {
-        display: flex;
-        justify-content: space-between;
-    }
-}
-
 
 cell-combo-panel.loading {
     nine-table-simple {
@@ -160,7 +187,7 @@ cell-combo-panel.loading::after {
     content: "";
     position: absolute;
     inset: 0;
-    background: rgba(255, 255, 255, 0.3);
+    background: rgba(244, 241, 251, 0.45);
     z-index: 10;
     display: flex;
     align-items: center;
@@ -174,8 +201,8 @@ cell-combo-panel.loading::before {
     width: 24px;
     height: 24px;
     margin: -12px 0 0 -12px;
-    border: 3px solid #e5e7eb;
-    border-top-color: #2563eb;
+    border: 3px solid #dfd8ec;
+    border-top-color: #7c5cc4;
     border-radius: 50%;
     animation: combo-loading-spin 0.6s linear infinite;
     z-index: 999999911;

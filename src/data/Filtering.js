@@ -7,10 +7,13 @@ export class NineTableFilterPanel extends HTMLElement {
 	#nineTable;
 	#view;
 	#button;
+	#grd;
 	currentCol = null;
 
 	connectedCallback() {
 		this.#init();
+		this.#grd = this.querySelector("nine-table-simple");
+
 		document.addEventListener("mousedown", this.#closeHandler);
 	}
 
@@ -21,7 +24,10 @@ export class NineTableFilterPanel extends HTMLElement {
 		this.#sheet = this.closest("nine-table-sheet");
 		this.#host = this.getRootNode().host;
 
-		// 2. 이벤트 리스너도 한 번만 등록
+		this.#initEvents();
+	}
+
+	#initEvents = () => {
 		const searchBox = this.querySelector(".search-box");
 		searchBox.addEventListener("focusin", (e) => e.stopPropagation());
 		searchBox.addEventListener("input", this.#onInput);
@@ -30,7 +36,30 @@ export class NineTableFilterPanel extends HTMLElement {
 		this.querySelector("#btnOk").addEventListener("click", this.#onOk);
 
 		this.#sheet.addEventListener("keydown", this.#onKeydown);
+
+
 	}
+
+	#onClick = (e) => {
+
+		const $cell = e.target.closest("th,td");
+		const index = parseInt($cell?.dataset.index, 10);
+
+		const v = this.#view.row.get(index, "CHK");
+
+		this.#view.row.setValue(index, "CHK", v === "Y" ? "N" : "Y");
+		this.#view.invalidate();
+	}
+
+	#onKeydown = (e) => {
+		switch (e.code) {
+			case "Escape":
+				this.close();
+				break;
+
+		}
+	}
+
 
 	#renderer = () => {
 		this.innerHTML = `
@@ -55,7 +84,7 @@ export class NineTableFilterPanel extends HTMLElement {
 
 		if (targetCols.length <= 1) {
 			container.innerHTML = `
-				<nine-table-simple class="filter-list" theme="simple">
+				<nine-table-simple class="filter-list" theme="simple" native-scrolling="true">
 					<table auto-fit-col="true">
 						<colgroup>
 							<col width="32" fixed="left" />
@@ -74,7 +103,7 @@ export class NineTableFilterPanel extends HTMLElement {
 		   `;
 		} else {
 			container.innerHTML = `
-				<nine-table-simple class="filter-list" theme="simple">
+				<nine-table-simple class="filter-list" theme="simple" native-scrolling="true">
 					<table auto-fit-col="true">
 						<colgroup>
 							<col width="32" fixed="left" />
@@ -100,7 +129,9 @@ export class NineTableFilterPanel extends HTMLElement {
 		this.#nineTable = container.querySelector("nine-table-simple");
 		setTimeout(() => {
 			this.#view = this.#nineTable?.shadowRoot?.querySelector("nine-table-sheet");
+			this.#view.addEventListener("click", this.#onClick);
 		});
+
 	}
 
 	open(filterBtn) {
@@ -446,14 +477,7 @@ export class NineTableFilterPanel extends HTMLElement {
 		});
 	};
 
-	#onKeydown = (e) => {
-		switch (e.code) {
-			case "Escape":
-				this.close();
-				break;
 
-		}
-	}
 
 	#onInput = (e) => {
 		const query = e.target.value.trim();

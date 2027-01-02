@@ -1,11 +1,22 @@
 import { CellElement } from "./core/CellElement.js";
 import { GROUP_IDX } from "@/data/Grouping.js";
+import { NINE_TABLE } from "@/core/constants.js";
 import { trace } from "@nopeer";
 
 export class CellTree extends CellElement {
 
 	#iconElement;
+	#checkboxElement;
 	#textElement;
+
+	#isCheckable = false;
+	#syncToData = false;
+	#checkBind = "CHK";
+	#trueValue = true;
+	#falseValue = false;
+	#hasExplicitBoolValues = false;
+	#treeKeyBind = "id";
+	#treeParentKeyBind = "parentId";
 
 	constructor() {
 		super();
@@ -13,35 +24,176 @@ export class CellTree extends CellElement {
 
 	connectedCallback() {
 		super.connectedCallback();
-
 		this.#init();
 	}
+
+	setCheckboxState(checked) {
+		if (!this.#isCheckable || !this.#checkboxElement) {
+			return;
+		}
+
+		this.#checkboxElement.checked = checked;
+		this.#checkboxElement.indeterminate = false;
+	}
+
+	#init = () => {
+		this.#parseCheckConfig();
+		this.#renderer();
+		this.#initEvent();
+	};
 
 	#isHiddenTr($tr) {
 		return !$tr || $tr.style.display === "none" || $tr.classList.contains("hidden");
 	}
 
+	#parseCheckConfig() {
+		const cell = this.cell;
+		this.#isCheckable = cell?.getAttribute("checkable") === "true";
+		this.#syncToData = cell?.getAttribute("check-sync") === "data";
+		this.#checkBind = cell?.getAttribute("check-bind") || "CHK";
+
+		const hasTrue = cell?.hasAttribute("true-value");
+		const hasFalse = cell?.hasAttribute("false-value");
+		this.#hasExplicitBoolValues = Boolean(hasTrue || hasFalse);
+
+		this.#trueValue = this.#hasExplicitBoolValues ? (cell.getAttribute("true-value") ?? "Y") : true;
+		this.#falseValue = this.#hasExplicitBoolValues ? (cell.getAttribute("false-value") ?? "N") : false;
+
+		this.#treeKeyBind = cell?.getAttribute("key-name") || "id";
+		this.#treeParentKeyBind = cell?.getAttribute("parent-key-name") || "parentId";
+	}
+
+	#getGroupLeafInfo(groupRecord) {
+		const indices = groupRecord?.[GROUP_IDX.CHILDREN];
+		if (!Array.isArray(indices) || indices.length === 0) {
+			return { leafNodeIds: [], leafRecords: [] };
+		}
+
+		const records = this.host?.data?.getArray?.() || [];
+		const keyIdx = this.host?.fields?.indexOf?.(this.#treeKeyBind) ?? -1;
+		const leafNodeIds = [];
+		const leafRecords = [];
+
+		for (const idx of indices) {
+			const rec = records[idx];
+			if (!rec) continue;
+			const rawId = keyIdx >= 0 && Array.isArray(rec.v) ? rec.v[keyIdx] : rec[this.#treeKeyBind];
+			const id = rec.__nodeId ?? rawId ?? idx;
+			leafNodeIds.push(String(id));
+			leafRecords.push(rec);
+		}
+
+		return { leafNodeIds, leafRecords };
+	}
+
+	#checkOptions(updateRowState) {
+		return {
+			idField: this.#treeKeyBind,
+			parentIdField: this.#treeParentKeyBind,
+			syncToData: this.#syncToData,
+			checkBind: this.#checkBind,
+			trueValue: this.#trueValue,
+			falseValue: this.#falseValue,
+			hasExplicitBoolValues: this.#hasExplicitBoolValues,
+			updateRowState
+		};
+	}
+
+	#updateCheckboxState(record) {
+		if (!this.#isCheckable || !this.#checkboxElement || !this.sheet?.treeManager) return;
+
+		const isGroup = Boolean(this.sheet.isGroupBy) && this.tr.hasAttribute("group-by");
+		const { leafNodeIds } = isGroup ? this.#getGroupLeafInfo(record) : { leafNodeIds: [] };
+		const nodeId = this.tr.dataset.nodeId || String(this.tr.dataset.row ?? "");
+
+		const { checked, indeterminate } = this.sheet.treeManager.getNodeCheckState(nodeId, {
+			isGroup,
+			hasChildren: this.#checkHasChildren(record),
+			leafNodeIds,
+			idField: this.#treeKeyBind,
+			parentIdField: this.#treeParentKeyBind
+		});
+
+		this.#checkboxElement.checked = checked;
+		this.#checkboxElement.indeterminate = indeterminate;
+	}
+
+	#syncSheetCheckboxes() {
+		if (!this.sheet) return;
+		this.sheet.querySelectorAll("cell-tree").forEach(el => el.syncCheckbox?.());
+		this.sheet.querySelectorAll("cell-tree-thead").forEach(el => el.syncCheckState?.());
+	}
+
+	syncCheckbox() {
+		if (!this.#isCheckable || !this.#checkboxElement || this.#isHiddenTr(this.tr)) return;
+		const isGroup = Boolean(this.sheet?.isGroupBy) && this.tr.hasAttribute("group-by");
+		const record = isGroup ? this.tr._rawGroup?.groupRecord : this.data;
+		if (!isGroup && !record) return;
+		this.#updateCheckboxState(record);
+	}
+
+	#handleCheckboxChange = (e) => {
+		e.stopPropagation();
+		const treeManager = this.sheet?.treeManager;
+		if (!this.#isCheckable || !treeManager) return;
+
+		const checked = this.#checkboxElement.checked;
+		const isGroup = Boolean(this.sheet.isGroupBy) && this.tr.hasAttribute("group-by");
+		const updateRowState = this.cell?.getAttribute("update-row-state") !== "false";
+		const opts = this.#checkOptions(updateRowState);
+
+		this.#checkboxElement.indeterminate = false;
+
+		let result;
+		if (isGroup) {
+			const groupRecord = this.tr._rawGroup?.groupRecord;
+			const { leafNodeIds, leafRecords } = this.#getGroupLeafInfo(groupRecord);
+			result = treeManager.toggleGroupCheck(leafNodeIds, leafRecords, checked, opts);
+		} else {
+			const nodeId = this.tr.dataset.nodeId || String(this.tr.dataset.row ?? "");
+			result = treeManager.toggleCheck(nodeId, checked, { ...opts, record: this.data });
+		}
+
+		this.host?.dispatchEvent?.(
+			new CustomEvent(NINE_TABLE.EVENT.CELL_CHANGED, {
+				bubbles: true,
+				composed: true,
+				detail: {
+					target: this.cell,
+					host: this.host,
+					index: parseInt(this.tr.dataset.index, 10),
+					col: parseInt(this.cell.dataset.col, 10),
+					rowId: this.data?.meta?.rowId ?? this.data?.m?._?.[NINE_TABLE.META.INDEX.ROWID],
+					bind: this.#checkBind,
+					oldValue: result.oldValue,
+					newValue: result.newValue,
+					value: result.newValue,
+					checked,
+					isGroupRow: isGroup,
+					affectedCount: result.affectedCount,
+					checkedIds: result.checkedIds,
+					data: isGroup ? this.tr._rawGroup?.groupRecord : this.host?.data?.toJson?.(this.tr.data)
+				}
+			})
+		);
+
+		this.#syncSheetCheckboxes();
+	};
+
 	refresh() {
 		if (this.#isHiddenTr(this.tr)) return;
 
 		const isGroupBy = Boolean(this.sheet?.isGroupBy);
-		const groupRecord = this.tr._rawGroup?.groupRecord;
-
-		// 그룹바이 모드에서는 Lazy Getter($tr.data)를 깨우지 않고 groupRecord 기준으로 처리
-		const record = isGroupBy ? groupRecord : this.data;
+		const record = isGroupBy ? this.tr._rawGroup?.groupRecord : this.data;
 		if (!isGroupBy && !record) return;
 
-		let level;
-		if (isGroupBy) {
-			const groupId = this.tr.dataset.groupId;
-			level = groupId
-				? groupId.split("_").length - 2
-				: (this.sheet.grouping?.columns?.length ?? 0);
-		} else {
-			level = parseInt(this.tr.dataset.depth, 10) || 0;
-		}
+		const level = isGroupBy
+			? (this.tr.dataset.groupId
+				? this.tr.dataset.groupId.split("_").length - 2
+				: (this.sheet.grouping?.columns?.length ?? 0))
+			: (parseInt(this.tr.dataset.depth, 10) || 0);
 
-		this.style.setProperty('--tree-level', level);
+		this.style.setProperty("--tree-level", level);
 
 		const displayText = this.getDisplayText();
 		if (this.cell.getAttribute("html") === "true") {
@@ -51,184 +203,77 @@ export class CellTree extends CellElement {
 		}
 
 		this.#updateTreeState(record);
+		this.#updateCheckboxState(record);
 	}
 
 	#updateTreeState(record) {
-		const hasChildren = this.#checkHasChildren(record);
-		if (!hasChildren) {
+		if (!this.#checkHasChildren(record)) {
 			this.#iconElement.className = "icon node";
 			return;
 		}
 
 		const id = this.tr.dataset.groupId || this.tr.dataset.nodeId;
-		const collapseState = this.#getCollapseState(id);
+		const collapseState = this.sheet.isGroupBy
+			? (this.sheet?.grouping?.isCollapsed?.(id) ?? false)
+			: (this.sheet.isTree && this.sheet?.treeManager && this.tr.dataset.nodeId
+				? this.sheet.treeManager.isCollapsed(id)
+				: false);
 
 		this.#iconElement.className = "icon";
 		this.#iconElement.classList.remove("expand-on", "expand-off", "expand-mix");
 
-		if (collapseState === true) {
-			this.#iconElement.classList.add("expand-off");
-		} else if (collapseState === false) {
-			this.#iconElement.classList.add("expand-on");
-		} else {
-			this.#iconElement.classList.add("expand-mix");
-		}
-	}
-
-	#getCollapseState(id) {
-		if (this.sheet.isGroupBy) {
-			const grouping = this.sheet?.grouping;
-			if (!grouping || !id) return false;
-
-			return grouping.isCollapsed(id);
-		}
-
-		if (this.sheet.isTree) {
-			const treeManager = this.sheet?.treeManager;
-			if (treeManager && this.tr.dataset.nodeId) {
-				return treeManager.isCollapsed(id);
-			}
-		}
-
-		return false;
+		if (collapseState === true) this.#iconElement.classList.add("expand-off");
+		else if (collapseState === false) this.#iconElement.classList.add("expand-on");
+		else this.#iconElement.classList.add("expand-mix");
 	}
 
 	#checkHasChildren(record) {
 		if (this.sheet.isGroupBy) {
-			const rawGroup = this.tr._rawGroup?.groupRecord;
-			const children = rawGroup?.[GROUP_IDX.CHILDREN];
-			if (Array.isArray(children)) {
-				return children.length > 0;
-			}
-			return Array.isArray(record) && record.length > 0;
+			const children = this.tr._rawGroup?.groupRecord?.[GROUP_IDX.CHILDREN];
+			return Array.isArray(children) ? children.length > 0 : Array.isArray(record) && record.length > 0;
 		}
-
-		if (this.sheet.isTree) {
-			return this.tr.dataset.hasChildren === "true";
-		}
-
-		return false;
+		return Boolean(this.sheet.isTree && this.tr.dataset.hasChildren === "true");
 	}
 
-	#init = () => {
-		this.#renderer();
-		this.#initEvent();
-	};
-
 	#renderer = () => {
+		const checkboxHtml = this.#isCheckable
+			? `<input type="checkbox" class="tree-checkbox" tabindex="-1" />`
+			: "";
+
 		this.innerHTML = `
-            <div class="item">
-                <div class="icon"></div>
-                <span class="tree-text"></span>
-            </div>
-        `;
+			<div class="item">
+				<div class="icon"></div>
+				${checkboxHtml}
+				<span class="tree-text"></span>
+			</div>
+		`;
 
 		this.#iconElement = this.querySelector(".icon");
+		this.#checkboxElement = this.querySelector(".tree-checkbox");
 		this.#textElement = this.querySelector(".tree-text");
 	};
 
 	#initEvent = () => {
-		this.#iconElement.addEventListener("click", async (e) => {
-			e.stopPropagation();
+		if (this.#checkboxElement) {
+			this.#checkboxElement.addEventListener("click", (e) => e.stopPropagation());
+			this.#checkboxElement.addEventListener("change", this.#handleCheckboxChange);
+		}
 
+		this.#iconElement.addEventListener("click", (e) => {
+			e.stopPropagation();
 			const id = this.tr.dataset.groupId || this.tr.dataset.nodeId;
-			const currentIndex = parseInt(this.tr.dataset.index, 10);
-			if (isNaN(currentIndex)) return;
+			if (!id) return;
 
 			const treeManager = this.sheet?.treeManager;
-			const isTreeMode = !!(treeManager && this.tr.dataset.nodeId);
-
-			const isCollapsed = isTreeMode
-				? treeManager.isCollapsed(id)
-				: (this.sheet?.grouping ? this.sheet.grouping.isCollapsed(id) : false);
-
-			// 1. 3분할(좌/중/우) 모든 영역의 표시 중인 tbody.body tr 수집
-			const allVisibleTrs = Array.from(this.sheet.querySelectorAll('tbody.body tr'))
-				.filter($tr => !this.#isHiddenTr($tr));
-
-			const targetTrs = allVisibleTrs.filter($tr => {
-				const trIndex = parseInt($tr.dataset.index, 10);
-				return !isNaN(trIndex) && trIndex > currentIndex;
-			});
-
-			const toggleAction = () => {
-				if (isTreeMode) {
-					treeManager.toggleNode(id);
-				} else if (this.sheet?.grouping) {
-					this.sheet.grouping.toggleGroup(id);
-				}
-			};
-
-			if (targetTrs.length === 0) {
-				toggleAction();
-				return;
-			}
-
-			if (!isCollapsed) {
-				// 2. 기준 컨테이너(.ng-container-body) 기준으로 접힐 높이 합산
-				const baseRowHeight = this.sheet.template?.height || 0;
-				let totalHeight = 0;
-
-				if (!this.sheet.isGroupBy && baseRowHeight > 0) {
-					const baseCount = Array.from(this.sheet.querySelectorAll('.ng-container-body tbody.body tr'))
-						.filter($tr => {
-							if (this.#isHiddenTr($tr)) return false;
-							const trIndex = parseInt($tr.dataset.index, 10);
-							return !isNaN(trIndex) && trIndex > currentIndex;
-						}).length;
-					totalHeight = baseCount * baseRowHeight;
-				} else {
-					const baseTargetTrs = Array.from(this.sheet.querySelectorAll('.ng-container-body tbody.body tr'))
-						.filter($tr => {
-							if (this.#isHiddenTr($tr)) return false;
-							const trIndex = parseInt($tr.dataset.index, 10);
-							return !isNaN(trIndex) && trIndex > currentIndex;
-						});
-
-					for (const $tr of baseTargetTrs) {
-						totalHeight += $tr.getBoundingClientRect().height;
-					}
-				}
-
-				// 3. 애니메이션은 3분할 전체 targetTrs에 동시 적용 (리플로우 1회)
-				for (const $tr of targetTrs) {$tr.classList.remove('tree-expand', 'tree-collapse');
-				}
-				void targetTrs[0].offsetWidth;
-
-				for (const $tr of targetTrs) {$tr.style.transform = `translateY(-${totalHeight}px)`;
-					$tr.classList.add('tree-collapse');
-				}
-
-				setTimeout(() => {
-					toggleAction();
-
-					for (const $tr of targetTrs) {
-						$tr.classList.remove('tree-collapse');$tr.style.transform = '';
-					}
-				}, 500);
+			if (treeManager && this.tr.dataset.nodeId) {
+				treeManager.toggleNode(id);
 			} else {
-				const viewRect = this.sheet.querySelector(".ng-sheet-body").getBoundingClientRect();
-				const cellRect = this.tr.getBoundingClientRect();
-				const totalHeight = Math.max(0, viewRect.bottom - cellRect.bottom);
-
-				for (const $tr of targetTrs) {$tr.style.transform = `translateY(${totalHeight}px)`;
-					$tr.classList.add('tree-expand');
-				}
-
-				void targetTrs[0].offsetWidth;
-
-				setTimeout(() => {
-					toggleAction();
-
-					for (const $tr of targetTrs) {
-						$tr.classList.remove('tree-expand');$tr.style.transform = '';
-					}
-				}, 500);
+				this.sheet?.grouping?.toggleGroup?.(id);
 			}
 		});
 	};
 }
 
-if (!customElements.get('cell-tree')) {
-	customElements.define('cell-tree', CellTree);
+if (!customElements.get("cell-tree")) {
+	customElements.define("cell-tree", CellTree);
 }

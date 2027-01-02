@@ -1195,6 +1195,19 @@ export class RowManager {
         this.#sheet.selection.refresh();
         this.#cellScheduler.scheduleIdleSync();
     };
+    refreshTreeVisibility = () => {
+        if (!this.#sheet.isTree) return;
+
+        const viewport = this.#getBodyViewport();
+        if (!viewport) return;
+
+        this.#chchedAllRecords = this.#host.data.getArray();
+
+        this.#enqueueScroll(
+            viewport.scrollTop,
+            true
+        );
+    };
 
     // =========================================================
     // Scroll To Index

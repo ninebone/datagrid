@@ -436,7 +436,7 @@ export class NineTableSheet extends HTMLElement {
         this.#template.fixedHeight =
             (this.#elements.body.thead?.offsetHeight || 0) +
             (this.#elements.body.tfoot?.offsetHeight || 0) +
-            this.#elements.body.tbody.head.offsetHeight;
+            this.#elements.body.tbody?.head?.offsetHeight;
 
         this.#template.viewHeight =
             this.querySelector('.ng-sheet-body').offsetHeight || 0;

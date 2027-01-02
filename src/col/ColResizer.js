@@ -139,12 +139,16 @@ export class ColResizer {
         if (targetCol) {
             targetCol.setAttribute('width', intWidth);
             targetCol.style.width = targetCol.style.minWidth = targetCol.style.maxWidth = `${intWidth}px`;
+
+            //console.log(targetCol, intWidth);
         }
 
         const sourceCol = this.#sheet.source?.table?.querySelector(`colgroup col[data-col="${globalColIndex}"]`);
         if (sourceCol) {
             sourceCol.setAttribute('width', intWidth);
             sourceCol.style.width = sourceCol.style.minWidth = sourceCol.style.maxWidth = `${intWidth}px`;
+
+            //console.log(sourceCol, intWidth);
         }
     }
 

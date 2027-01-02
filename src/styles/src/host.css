@@ -3,7 +3,6 @@
     height: 100%;
 }
 
-
 :host {
     display: flex !important;
     flex-direction: column;
@@ -12,8 +11,6 @@
     background: transparent;
 }
 
-
-:host([theme="simple"]),
 :host([auto-height="true"]),
 :host([native-scrolling="true"]) {
     nine-table-sheet {
@@ -40,101 +37,118 @@
             scrollbar-width: thin;
             scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
         }
-        .ng-sheet-body::-webkit-scrollbar, .ng-container-body::-webkit-scrollbar {
+        .ng-sheet-body::-webkit-scrollbar,
+        .ng-container-body::-webkit-scrollbar {
             display: block;
             width: 6px;
             height: 6px;
         }
-        .ng-sheet-body::-webkit-scrollbar-track, .ng-container-body::-webkit-scrollbar-track {
+        .ng-sheet-body::-webkit-scrollbar-track,
+        .ng-container-body::-webkit-scrollbar-track {
             background: transparent;
         }
-        .ng-sheet-body::-webkit-scrollbar-thumb, .ng-container-body::-webkit-scrollbar-thumb {
+        .ng-sheet-body::-webkit-scrollbar-thumb,
+        .ng-container-body::-webkit-scrollbar-thumb {
             background: rgba(0, 0, 0, 0.15);
             border-radius: 3px;
         }
-        .ng-sheet-body::-webkit-scrollbar-thumb:hover, .ng-container-body::-webkit-scrollbar-thumb:hover {
+        .ng-sheet-body::-webkit-scrollbar-thumb:hover,
+        .ng-container-body::-webkit-scrollbar-thumb:hover {
             background: rgba(0, 0, 0, 0.3);
         }
     }
 }
 
-
 .hidden {
     display: none;
 }
 
+:host([show-header="false"]) nine-table-toolbar {
+    display: none;
+}
+
+:host([show-footer="false"]) nine-table-sheets-footer,
+:host([show-statusbar="false"]) nine-table-sheets-footer {
+    display: none;
+}
+
 :host([theme="simple"]) {
+    /* 1. 선택·컨트롤 공통 변수 */
+    --cell-selection-bg: #e8eefc;
+    --cell-selection-border-color: #4f80e1;
+
+    --cell-input-border-color: #cfd3eb;
+    --cell-input-bg: #f8f8ff;
+    --cell-input-color: #26293d;
+    --cell-input-readonly-bg: #eef0fa;
+    --cell-input-btn-bg: #e6e7f5;
+
+    --checkbox-bg: #f8f8ff;
+    --checkbox-border-color: #9ba6c4;
+    --checkbox-checked-bg: #4f80e1;
+    --checkbox-checked-border: #3b6fd8;
+
+    --radio-bg: #f8f8ff;
+    --radio-border-color: #9ba6c4;
+    --radio-checked-border: #3b6fd8;
+    --radio-dot-color: #4f80e1;
+
+    table {
+        --table-th-bg: #e6e7f5;
+        --table-th-color: #26293d;
+        --table-td-bg: #f8f8ff;
+        --table-td-color: #343850;
+        --table-disabled-bg: #eceef9;
+        --th-border-left: none;
+        --th-border-top: none;
+        --th-border-right: 1px solid #d5d8ec;
+        --th-border-bottom: 1px solid #c9cde4;
+        --td-border-left: none;
+        --td-border-top: none;
+        --td-border-right: 1px solid #e3e5f3;
+        --td-border-bottom: 1px solid #dce0f0;
+    }
+
+    .ng-col-spacer,.ng-cell-spacer {
+        display: none !important;
+        width: 0 !important;
+        min-width: 0 !important;
+        max-width: 0 !important;
+    }
+
+    /* 2. 숨김 요소 */
+    .ng-part-header,
+    .ng-part-footer,
+    .col-indicator-rowgroup,
+    nine-table-toolbar,
+    nine-table-sheets-footer,
+    & nine-table-vscrollbar,
+    & nine-table-hscrollbar,
+    & nine-table-sheet .scroll-edge,
+    th[data-col="0"] {
+        display: none;
+    }
+
     .row-indicator-col {
         width: 2px !important;
         min-width: 2px !important;
         max-width: 2px !important;
     }
-    tr.selected {
-        td {
-            background-color: #ccc;
-        }
+
+    th,td {
+        border: none;
     }
     tr {
         height: 28px;
         min-height: 28px;
         max-height: 28px;
     }
-    .ng-container-body {
-        overflow-x: hidden !important;
-    }
-}
-
-:host([theme="simple"]) {
-    .ng-part-header, .ng-part-footer,
-    nine-table-toolbar,
-    nine-table-sheets-footer {
-        display: none;
-    }
-
-    .col-indicator-rowgroup {
-        display: none;
-    }
-
-    tr {
-        height: 28px;
-    }
-
-    cell-renderer {
-        height: 28px;
-    }
-
-    nine-table-sheet {
-        border: none;
-        overflow: hidden;
-        grid-template-columns: 1fr;
-        grid-template-rows: 1fr;
-    }
-
-    nine-table-sheet tr th,
-    nine-table-sheet tr td {
-        border: none;
-        padding: 0 8px;
-    }
-
-    th[data-col="0"] {
-        * {
-            display: none;
+    tr.selected {
+        td {
+            background-color: var(--cell-selection-bg);
         }
     }
 }
-
-:host([theme="simple"]) nine-table-toolbar,
-:host([show-header="false"]) nine-table-toolbar {
-    display: none;
-}
-
-:host([theme="simple"]) nine-table-sheets-footer,
-:host([show-footer="false"]) nine-table-sheets-footer,
-:host([show-statusbar="false"]) nine-table-sheets-footer {
-    display: none;
-}
-
-
 
 :host(.combo-list) {
     :focus {
@@ -159,11 +173,6 @@
         min-width: 2px;
         --flex: unset;
     }
-    col[data-col="0"], th[data-col="0"], td[data-col="0"] {
-        width: 2px;
-        min-width: 2px;
-        max-width: 2px;
-    }
     col[data-col="1"], th[data-col="1"], td[data-col="1"] {
         display: none;
     }
@@ -174,20 +183,17 @@
 }
 
 :host(.multi) {
-
     .ng-container-left {
         width: 26px;
         max-width: 26px;
-        /**
-        table {
-            width: 26px !important;
-            max-width: 26px !important;;
-        } */
     }
 
     col[data-col="0"], th[data-col="0"] {
         width: 2px !important;
         max-width: 2px !important;
+        * {
+            display: none;
+        }
     }
 
     col[data-col="0"], col[data-col="1"] {
@@ -202,8 +208,6 @@
         max-width: 24px;
     }
 
-
-
     td[data-col="1"] {
         padding: 0;
         border-right: none;
@@ -214,7 +218,6 @@
         }
     }
 }
-
 
 :host([theme="dark"]) {
     --cell-selection-bg: rgba(59, 130, 246, 0.18);
@@ -312,7 +315,6 @@
         --sheet-fixed-shadow-color: rgba(255, 255, 255, 0.45);
     }
 
-
     table {
         --table-th-bg: #2e2e36;
         --table-th-color: #f9fafb;
@@ -352,7 +354,6 @@
     --vscrollbar-thumb-background: rgba(255, 255, 255, 0.24);
     --vscrollbar-thumb-hover-background: rgba(255, 255, 255, 0.45);
 
-
     tfoot {
         & tr:first-child {
             th, td {
@@ -388,7 +389,6 @@
     }
 }
 
-
 :host([theme="dark"][native-scrolling="true"]) {
     nine-table-sheet {
         .ng-sheet-body, .ng-container-body {
@@ -410,7 +410,6 @@
         display: block;
     }
 }
-
 
 .ng-loading-bar {
     position: absolute;

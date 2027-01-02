@@ -15,7 +15,7 @@ const DEFAULT_MENU_ITEMS = [
             { menuId: "export-pdf", name: "PDF", className: "export-pdf" },
         ],
     },
-
+    { menuId: "pivot", name: "Pivot", className: "pivot" },
     { menuId: "filtering", name: "Filtering", className: "ng-menu-filtering", disabled: true },
     { menuId: "maximize", name: "Maximize", className: "maximize", disabled: true },
 
@@ -199,7 +199,8 @@ export class ContextMenu extends HTMLElement {
             })
         ); */
 
-        const exporter = this.#host?.shadowRoot?.querySelector("nine-table-export-progress");
+        const exporter = this.#host.shadowRoot.querySelector("nine-table-export-progress");
+        const pivot = this.#host.shadowRoot.querySelector("nine-pivot");
 
         switch (menuId) {
             case "export-excel":
@@ -210,6 +211,12 @@ export class ContextMenu extends HTMLElement {
                 break;
             case "export-pdf":
                 exporter?.exportData({ format: "pdf", showDialog: true });
+                break;
+            case "pivot":
+                const sheet = this.#getTargetSheet(targetCell);
+                const sheetId = sheet?.dataset?.sheetId || sheet?.id || "";
+                if (sheetId) pivot.setAttribute("source-sheet-id", sheetId);
+                pivot.toggle();
                 break;
         }
     }

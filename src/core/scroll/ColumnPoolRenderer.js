@@ -86,10 +86,9 @@ export class ColumnPoolRenderer {
         const value = `${width}px`;
 
         col.setAttribute('width', width);
+        col.style.width = col.style.minWidth = col.style.maxWidth = value;
 
-        col.style.width = value;
-        col.style.minWidth = value;
-        col.style.maxWidth = value;
+        //console.log(col, col.style.width);
     };
 
     /**

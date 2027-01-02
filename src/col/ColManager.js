@@ -346,20 +346,18 @@ export class ColManager {
         return after ? baseCol + 1 : baseCol;
     }
 
-    #resolveFixed(tbl, insertCol, baseCol, after, templateFixed) {
-        if (templateFixed) return templateFixed;
+    #resolveFixed(cols, insertCol, baseCol, after) {
+        const prevFixed = cols[insertCol - 1]?.getAttribute('fixed') || null;
+        const nextFixed = cols[insertCol]?.getAttribute('fixed') || null;
 
-        const cols = Array.from(tbl.querySelectorAll('colgroup col'));
-        const prevFixed = cols[insertCol - 1]?.getAttribute('fixed');
-        const nextFixed = cols[insertCol]?.getAttribute('fixed');
-
+        // 두 left 컬럼 사이나 두 right 컬럼 사이에 끼워 넣는 경우에만 고정 영역 유지
         if (prevFixed === 'left' && nextFixed === 'left') return 'left';
         if (prevFixed === 'right' && nextFixed === 'right') return 'right';
 
-        const baseFixed = cols[baseCol]?.getAttribute('fixed');
-        if (!prevFixed && !nextFixed) return baseFixed || null;
+        // left 경계 바로 뒤(after: true)이면서 뒤쪽에 다른 left 컬럼이 없으면 body(null)
+        if (after) return nextFixed === 'right' ? null : nextFixed;
 
-        return after ? (nextFixed || null) : (prevFixed || null);
+        return prevFixed === 'left' ? null : prevFixed;
     }
 
     #insertColgroup(tbl, insertCol, baseCol, after, colsSpec) {
@@ -368,18 +366,24 @@ export class ColManager {
         const fallbackWidth = parseInt(existingCols[baseCol]?.getAttribute('width'), 10) || 120;
         const ref = existingCols[insertCol] || null;
 
+        // 루프 밖에서 1회만 계산 (400번 querySelectorAll 방지 + 삽입 중 nextFixed 오염 방지)
+        const defaultFixed = this.#resolveFixed(existingCols, insertCol, baseCol, after);
+        const frag = document.createDocumentFragment();
+
         colsSpec.forEach((spec) => {
             const width = spec.width ?? fallbackWidth;
-            const fixed = this.#resolveFixed(tbl, insertCol, baseCol, after, spec.fixed);
+            const fixed = spec.fixed ?? defaultFixed;
 
             const col = document.createElement('col');
             col.setAttribute('width', width);
             col.style.width = col.style.minWidth = col.style.maxWidth = `${width}px`;
             if (fixed) col.setAttribute('fixed', fixed);
-
-            if (ref) ref.before(col);
-            else colgroup.appendChild(col);
+//console.log(col, width);
+            frag.appendChild(col);
         });
+
+        if (ref) ref.before(frag);
+        else colgroup.appendChild(frag);
     }
 
     #resolveSectionSources(key, sections) {

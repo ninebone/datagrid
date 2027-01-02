@@ -7,9 +7,11 @@ nine-table-sheets-footer {
     --sheets-footer-tab-item-active-color: #111827;
     --sheets-footer-tab-item-active-background: white;
     --sheets-footer-tab-item-active-border-bottom: 2px solid green;
+    --tab-close-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5'/%3E%3C/svg%3E");
 }
 
 nine-table-sheets-footer {
+
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -36,6 +38,10 @@ nine-table-sheets-footer {
         flex: 1;
         height: 100%;
 
+        nt-sheets-tab-item[hidden] {
+            display: none;
+        }
+
         nt-sheets-tab-item {
             padding: 4px 12px;
             color: var(--sheets-footer-tab-item-color);
@@ -47,6 +53,7 @@ nine-table-sheets-footer {
             height: 100%;
             display: flex;
             align-items: center;
+            gap: 4px;
         }
 
         nt-sheets-tab-item.active {
@@ -55,6 +62,53 @@ nine-table-sheets-footer {
             border-bottom: var(--sheets-footer-tab-item-active-border-bottom);
             font-weight: 600;
             border-bottom: 2px solid green;
+        }
+    }
+
+    .tab-close-btn {
+
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        background: transparent;
+        border: none;
+        color: currentColor;
+        opacity: 0.55;
+        cursor: pointer;
+        transition: opacity 0.15s ease, background-color 0.15s ease;
+
+        &::before {
+            content: "";
+            width: 12px;
+            height: 12px;
+            background-color: currentColor;
+            -webkit-mask: var(--tab-close-svg) no-repeat center / contain;
+            mask: var(--tab-close-svg) no-repeat center / contain;
+        }
+
+        &:hover {
+            opacity: 1;
+            background-color: rgba(128, 128, 128, 0.2);
+            border: 1px solid #131212e6;
+            border-radius: 50%;
+            width: 12px;
+            height: 12px;
+        }
+        &:hover::before {
+            width: 8px;
+            height: 8px;
+        }
+
+        &:active {
+            background-color: rgba(128, 128, 128, 0.32);
+        }
+
+        &:focus-visible {
+            outline: 1px solid currentColor;
+            outline-offset: 1px;
+            opacity: 1;
         }
     }
 }

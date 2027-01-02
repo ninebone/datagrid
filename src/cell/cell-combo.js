@@ -27,7 +27,12 @@ export class CellCombo extends EditableCellElement {
 	onRefresh = (v) => {
 		//console.log("r3", this.tr.dataset.index, this.cell.dataset.bind, this.cell.dataset.col)
 
-		this.#target.textContent = this.#getDisplayText() || "Select";
+		if (this.cell.getAttribute("html") === "true") {
+			this.#target.innerHTML = this.#getDisplayText() || "Select";
+		} else {
+			this.#target.textContent = this.#getDisplayText() || "Select";
+		}
+
 		this.#validateInput();
 	};
 	onRenderer = () => {

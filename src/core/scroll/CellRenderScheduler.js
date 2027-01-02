@@ -610,7 +610,7 @@ export class CellRenderScheduler {
                 enumerable: true,
                 get: () => {
                     if ($tr._rawGroup) {
-                        /**
+
                         if ($tr._groupJson === undefined) {
                             const t0 = performance.now();
 
@@ -640,7 +640,7 @@ export class CellRenderScheduler {
                                 totalMs: this.#groupJsonTime.toFixed(2),
                                 children: childrenRecords.length
                             });
-                        } */
+                        }
                         return $tr._groupJson;
                     }
                     return $tr._normalData;

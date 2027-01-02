@@ -4,6 +4,7 @@ import '@/layout/nine-table-sheets-footer.js';
 import '@/layout/nine-table-toolbar.js';
 import { NineTableSheet } from "@/layout/nine-table-sheet.js";
 import { PreCompiler } from "@/layout/core/PreCompiler.js";
+import '@/pivot/nine-pivot.js';
 import {NINE_TABLE} from "@";
 
 import baseCss from '@/styles/nine-table.css?inline';
@@ -32,6 +33,11 @@ export class LayoutManager {
 
 
     #render = () => {
+        const pivotTable = document.createElement('table');
+        pivotTable.id = '_pivot';
+        pivotTable.setAttribute('caption', 'Pivot');
+        this.#host.appendChild(pivotTable);
+
         const rawElements = Array.from(this.#host.children);
         const rawTables = rawElements.filter(el => el.tagName.toUpperCase() === 'TABLE');
         const sheetCount = rawTables.length;
@@ -72,6 +78,7 @@ export class LayoutManager {
                     </nine-table-sheets-body>
                     <nine-table-sheets-footer></nine-table-sheets-footer>
                 </nine-table-sheets>
+                <nine-pivot></nine-pivot>
                 <nine-table-analysis></nine-table-analysis>
             </nine-table-body>
             <nine-table-footer></nine-table-footer>
@@ -110,6 +117,10 @@ export class LayoutManager {
     };
 
     #initEvent = () => {
+
+        this.#host.shadowRoot.addEventListener('pivot-create-sheet', () => {
+            this.#host.shadowRoot.querySelector('nine-table-sheets-footer').showTab('_pivot', true);
+        });
 
         this.#host.addEventListener(NINE_TABLE.EVENT.ROW_ADDED, () => {
             if (this.#isAutoHeight) this.#applyAutoHeight();

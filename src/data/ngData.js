@@ -925,30 +925,37 @@ export class ngData {
 		return updatedCount;
 	};
 
-	setValue = (rowid, colnm, value, updateState = true) => {
-
+	setValue = (rowid, colnm, value, updateState = true, invalidate = true) => {
 		rowid = parseInt(rowid, 10);
 		const COL_IDX = this.#host.fields.indexOf(colnm);
 		if (COL_IDX < 0) return;
 
-		const index = this.#getIndexFromRow(rowid);
+		if (this.#rowIndexDirty) {
+			this.#rebuildRowIndex();
+		}
 
-		const records = this.#parent.rawRecords;
-		const rowData = records[index];
+		const rowData = this.#rowIndexById.get(rowid);
 		if (!rowData) return;
 
 		const oldValue = rowData.v[COL_IDX];
-		if (oldValue !== value && updateState && rowData.m._[NINE_TABLE.META.INDEX.ROW_STATE] !== NINE_TABLE.ROW_STATE.INSERT) {
-			rowData.m._[NINE_TABLE.META.INDEX.ROW_STATE] = NINE_TABLE.ROW_STATE.UPDATE;
+		if (Object.is(oldValue, value)) return;
 
-			rowData.v[COL_IDX] = value;
+		rowData.v[COL_IDX] = value;
+
+		if (
+			updateState &&
+			rowData.m._[NINE_TABLE.META.INDEX.ROW_STATE] !== NINE_TABLE.ROW_STATE.INSERT
+		) {
+			rowData.m._[NINE_TABLE.META.INDEX.ROW_STATE] = NINE_TABLE.ROW_STATE.UPDATE;
 
 			this.#emitDataMutation(NINE_TABLE.EVENT.ROW_UPDATED, {
 				target: this.#host,
 				count: 1
 			});
-		} else {
-			rowData.v[COL_IDX] = value;
+		}
+
+		if (invalidate) {
+			this.#invalidate();
 		}
 	};
 

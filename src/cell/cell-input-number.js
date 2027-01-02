@@ -24,10 +24,20 @@ class CellInputNumber extends EditableCellElement
 		return this.#target.value;
 	}
 	onEnterEdit() {
+		void this.#target.offsetWidth;
 		this.#target.focus();
 	}
+	onExitEdit() {
+		const raw = this.#target.value.trim();
+		const val = raw === "" ? "" : (isNaN(Number(raw)) ? raw : Number(raw));
+
+		if (this.value !== val) {
+			this.value = val;
+		}
+		this.#validate();
+	}
 	onRefresh = (v) => {
-		this.#target.value = v;
+		this.#target.value = v ?? "";
 		if (this.isValid()) {
 			this.#validate();
 		}
@@ -53,10 +63,11 @@ class CellInputNumber extends EditableCellElement
 			this.sheet.rowManager.refresh(true);
 		}); */
 
+		/**
 		this.#target.addEventListener("change", (event) => {
 			this.value = event.target.value;
 			this.sheet.rowManager.refresh(true);
-		});
+		}); */
 
 		/**
 		this.#target.addEventListener("focus", (e) => {
@@ -111,7 +122,7 @@ class CellInputNumber extends EditableCellElement
 
 		let validKey = [];
 		if (this.#scale && Number(this.#scale) > 0) validKey.push(".");
-		if (this.#min || Number(this.#min) > 0) validKey.push("-");
+		if (this.#min === "" || Number(this.#min) < 0) validKey.push("-");
 
 		const isNumKey = (e.keyCode >= 48 && e.keyCode <= 57) || (e.keyCode >= 96 && e.keyCode <= 105);
 

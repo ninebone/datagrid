@@ -8,9 +8,8 @@ class CellInputText extends EditableCellElement
 	constructor() {
 		super();
 	}
-	
-	connectedCallback() {
 
+	connectedCallback() {
 		super.connectedCallback();
 
 		this.#renderer();
@@ -18,41 +17,39 @@ class CellInputText extends EditableCellElement
 		this.#target = this.querySelector("input");
 
 		this.#initEvent();
-	};
+	}
 
 	get displayText() {
 		return this.#target.value;
 	}
 
 	onEnterEdit() {
+		void this.#target.offsetWidth;
 		this.#target.focus();
 	}
+
+	onExitEdit() {
+		const val = this.#target.value;
+		if (this.value !== val) {
+			this.value = val;
+		}
+	}
+
 	onRefresh = (v) => {
-		this.#target.value = v;
+		this.#target.value = v ?? "";
 	};
 
 	#initEvent = () => {
-		this.#target.addEventListener("input", e => {
+		this.#target.addEventListener("input", (e) => {
 			if (this.#maxbyte) {
 				const maxByteNum = Number(this.#maxbyte);
 				const currentBytes = nine.getByteLength(e.target.value);
 
 				if (currentBytes > maxByteNum) {
 					e.target.value = nine.cut(e.target.value, maxByteNum);
-					this.value = e.target.value;
 				}
 			}
 		});
-
-		this.#target.addEventListener("change", (event) => {
-			this.value = event.target.value;
-			this.sheet.rowManager.refresh(true);
-		});
-
-		/**
-		this.#target.addEventListener("focus", (e) => {
-			e.target.select();
-		}); */
 	};
 
 	#renderer = () => {

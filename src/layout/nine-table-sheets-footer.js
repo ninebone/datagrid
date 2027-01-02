@@ -6,6 +6,7 @@ export class NineTableSheetsFooter extends HTMLElement {
     }
 
     connectedCallback() {
+        this.#host = this.getRootNode().host;
         this.#init();
     }
 
@@ -14,11 +15,27 @@ export class NineTableSheetsFooter extends HTMLElement {
     };
 
     #init = () => {
-        this.#host = this.getRootNode().host;
-
         this.#render();
+        this.#initEvent();
 
+        setTimeout(() => {
+            this.#switchSheet(0, false);
+        })
+    };
+
+    #initEvent = () => {
         this.querySelector('.nine-tab-bar')?.addEventListener('click', (e) => {
+            const closeBtn = e.target.closest('.tab-close-btn');
+
+            if (closeBtn) {
+                e.stopPropagation();
+                const tabItem = closeBtn.closest('nt-sheets-tab-item');
+                if (tabItem?.dataset.tabId) {
+                    this.hideTab(tabItem.dataset.tabId);
+                }
+                return;
+            }
+
             const isMultiSelect = e.ctrlKey || e.metaKey || e.shiftKey;
             const tabItem = e.target.closest('nt-sheets-tab-item');
 
@@ -27,19 +44,19 @@ export class NineTableSheetsFooter extends HTMLElement {
             const index = parseInt(tabItem.dataset.index, 10);
             this.#switchSheet(index, isMultiSelect);
         });
-
-        setTimeout(() => {
-            this.#switchSheet(0, false);
-        })
     };
+
+
 
     #switchSheet = (index, isMultiSelect = false) => {
 
         const updateSplitters = () => {
             const sheets = Array.from(this.#host.shadowRoot.querySelectorAll('nine-table-sheet'));
-            const splitters = Array.from(this.#host.shadowRoot.querySelectorAll('nine-splitter'));
+            const splitters = Array.from(this.#host.shadowRoot.querySelectorAll('nine-table-sheets nine-splitter'));
 
-            splitters.forEach(s => s.style.setProperty('display', 'none'));
+            splitters.forEach(s => {
+                s.style.setProperty('display', 'none')
+            });
 
             const activeSheets = sheets
                 .map((sheet, idx) => ({ sheet, idx }))
@@ -116,15 +133,50 @@ export class NineTableSheetsFooter extends HTMLElement {
 
         const tabsHtml = rawTables.map((table, idx) => {
             const className = idx === 0 ? 'active' : '';
+            const tabId = table.id || `sheet${idx + 1}`;
             const tabName = table.getAttribute('caption') || `Sheet ${idx + 1}`;
+            const isPivot = tabId === '_pivot';
 
-            return `<nt-sheets-tab-item class="${className}" data-index="${idx}">${tabName}</nt-sheets-tab-item>`;
+            if (isPivot) {
+                return `
+                    <nt-sheets-tab-item class="${className}" data-index="${idx}" data-tab-id="${tabId}" hidden>
+                        <span class="tab-label">${tabName}</span>
+                        <button type="button" class="tab-close-btn" aria-label="Close"></button>
+                    </nt-sheets-tab-item>
+                `;
+            }
+
+            return `<nt-sheets-tab-item class="${className}" data-index="${idx}" data-tab-id="${tabId}">${tabName}</nt-sheets-tab-item>`;
         }).join('');
 
         this.innerHTML = `
             <div class="nine-tab-bar">${tabsHtml}</div>
             <div class="sheets-counter">Total : <span id="row-count">0</span></div>
         `;
+    };
+
+    showTab = (id = '_pivot', switchTo = true) => {
+        const tab = this.querySelector(`nt-sheets-tab-item[data-tab-id="${id}"]`);
+        if (!tab) return;
+
+        tab.hidden = false;
+        if (switchTo) {
+            this.#switchSheet(parseInt(tab.dataset.index, 10), false);
+        }
+    };
+
+    hideTab = (id = '_pivot') => {
+
+        const tab = this.querySelector(`nt-sheets-tab-item[data-tab-id="${id}"]`);
+        if (!tab) return;
+
+        const wasActive = tab.classList.contains('active');
+        tab.hidden = true;
+        tab.classList.remove('active');
+
+        if (wasActive) {
+            this.#switchSheet(0, false);
+        }
     };
 }
 

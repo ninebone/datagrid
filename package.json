@@ -51,7 +51,7 @@
     "vite": "^8.3.5"
   },
   "dependencies": {
-    "@ninebone/core": "^0.0.8"
+    "@ninebone/core": "^0.0.11"
   },
   "peerDependencies": {
     "exceljs": "^4.4.0",

@@ -174,6 +174,13 @@ export class CellElement extends HTMLElement {
 		if (oldValue === v) return;
 
 		if (this.colIdx >= 0) {
+			/**
+			this.#host.addEventListener(NINE_TABLE.EVENT.ROW_UPDATED, e => {
+				console.log(1);
+				this.cell.focus();
+			}, {once: true});
+				*/
+
 			this.#host.data.setValue(rowId, bindKey, v, this.#updateRowState);
 		}
 
@@ -731,6 +738,11 @@ export class EditableCellElement extends CellElement {
 
 		if (mode === "always") {
 			this.#isEditing = true;
+
+			this.cell.addEventListener("focusout", (e) => {
+				if (e.relatedTarget && this.cell.contains(e.relatedTarget)) return;
+				this.onExitEdit();
+			});
 			return;
 		}
 
@@ -742,11 +754,24 @@ export class EditableCellElement extends CellElement {
 			this.enterEdit();
 		});
 
+
 		this.cell.addEventListener("focusout", (e) => {
 			if (!this.#isEditing) return;
 			if (e.relatedTarget && this.cell.contains(e.relatedTarget)) return;
 			this.exitEdit();
 		});
+		/**
+		this.cell.addEventListener("focusout", (e) => {
+			if (!this.#isEditing) return;
+
+			const related = e.relatedTarget;
+			if (related) {
+				if (this.cell.contains(related)) return;
+				if (related.closest?.("cell-combo-panel")) return;
+			}
+
+			this.exitEdit();
+		}); */
 	};
 
 	#createCover() {

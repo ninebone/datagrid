@@ -124,6 +124,7 @@ export class SheetAPI {
             targetCols.forEach(col => {
                 col.setAttribute('width', width);
                 col.style.width = `${width}px`;
+                //console.log(col, width);
             });
 
         },
@@ -210,6 +211,18 @@ export class SheetAPI {
             }
 
             return rows;
+        },
+        get: (index, colnm) => {
+            if (index === 0 || index) {
+                const currentJson = this.#sheet.view.get(index);
+                if (colnm) {
+                    return currentJson[colnm];
+                } else {
+                    return currentJson;
+                }
+            }
+
+            return this.#host.data.get(index, colnm);
         },
         focus: async (index, callback) => {
             // 1. 화면에 안 보이면 moveTo 완료를

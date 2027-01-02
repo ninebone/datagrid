@@ -45,7 +45,7 @@ class CellCheckboxThead extends TheadCellElement {
         return String(val) === String(target);
     };
 
-    #updateState = () => {
+   #updateState = () => {
         const $sourceCell = this.sheet.source.table.querySelector(`tbody.body [data-col="${this.cell.dataset.col}"]`);
         const $bodyCell = this.sheet.querySelector(`tbody.body [data-col="${this.cell.dataset.col}"]`);
         if (!$sourceCell || !$bodyCell || !$bodyCell.dataset.bind) return;
@@ -54,7 +54,11 @@ class CellCheckboxThead extends TheadCellElement {
         if (!$bodyCheckbox) return;
 
         const data = this.sheet.view.getArray();
-        if (!data || data.length === 0) return;
+        if (!data || data.length === 0) {
+            this.#target.checked = false;
+            this.#target.indeterminate = false;
+            return;
+        }
 
         const visibleExpr = $sourceCell.getAttribute("visible");
         const enableExpr = $sourceCell.getAttribute("enable");
@@ -62,43 +66,47 @@ class CellCheckboxThead extends TheadCellElement {
         const fieldIdx = this.host.fields.indexOf($bodyCell.dataset.bind);
         if (fieldIdx < 0) return;
 
-        let validItems = [];
-        if (visibleExpr || enableExpr) {
-            for (let i = 0; i < data.length; i++) {
-                let isEnabled = true;
-                let isVisible = true;
+        const trueValue = $bodyCheckbox.trueValue;
+        const matcher = typeof $bodyCheckbox.matchesValue === "function"
+            ? (item) => $bodyCheckbox.matchesValue(item, trueValue)
+            : (item) => this.#matchesValue(item, trueValue);
 
-                if (enableExpr) {
-                    isEnabled = this.host.exprEngine.evaluate(enableExpr, data[i], i);
-                }
-                if (visibleExpr) {
-                    isVisible = this.host.exprEngine.evaluate(visibleExpr, data[i], i);
-                }
+        const hasExpr = Boolean(visibleExpr || enableExpr);
+        let totalCount = 0;
+        let checkedCount = 0;
 
-                if (isEnabled && isVisible) {
-                    const rowValues = data[i]?.v || data[i]?.record?.v;
-                    validItems.push(rowValues ? rowValues[fieldIdx] : undefined);
-                }
+        for (let i = 0; i < data.length; i++) {
+            const row = data[i];
+
+            if (hasExpr) {
+                if (enableExpr && !this.host.exprEngine.evaluate(enableExpr, row, i)) continue;
+                if (visibleExpr && !this.host.exprEngine.evaluate(visibleExpr, row, i)) continue;
             }
-        } else {
-            validItems = data.extract($bodyCell.dataset.bind);
+
+            const rowValues = row?.v || row?.record?.v;
+            const val = rowValues ? rowValues[fieldIdx] : undefined;
+
+            totalCount++;
+            if (matcher(val)) {
+                checkedCount++;
+            }
+
+            // 체크됨과 미체크가 모두 존재하면 indeterminate 확정 -> 조기 종료
+            if (checkedCount > 0 && checkedCount < totalCount) {
+                this.#target.checked = false;
+                this.#target.indeterminate = true;
+                return;
+            }
         }
 
-        if (validItems.length === 0) {
+        if (totalCount === 0) {
             this.#target.checked = false;
             this.#target.indeterminate = false;
             return;
         }
 
-        const totalCount = validItems.length;
-        const matcher = typeof $bodyCheckbox.matchesValue === "function"
-            ? (item) => $bodyCheckbox.matchesValue(item, $bodyCheckbox.trueValue)
-            : (item) => this.#matchesValue(item, $bodyCheckbox.trueValue);
-
-        const checkedCount = validItems.filter(matcher).length;
-
         this.#target.checked = checkedCount === totalCount;
-        this.#target.indeterminate = checkedCount > 0 && checkedCount < totalCount;
+        this.#target.indeterminate = false;
     };
 
     refresh = () => {

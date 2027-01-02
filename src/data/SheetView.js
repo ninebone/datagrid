@@ -10,8 +10,10 @@ export class SheetView {
 	#filterRules = [];
 	#viewIndexes = [];
 	#treeMaxDepth;
+	#version = 0; // 필터/정렬/데이터 갱신 시마다 증가
 
 	#cachedVisibleRecords = null;
+	#cachedTreeSourceRecords = null;
 
 	constructor(sheet) {
 		this.#sheet = sheet;
@@ -22,29 +24,56 @@ export class SheetView {
 
 
 	get treeMaxDepth() { return this.#treeMaxDepth;}
+	get version() { return this.#version; }
 
+	getTreeSourceRecords = () => {
+		if (this.#cachedTreeSourceRecords) {
+			return this.#cachedTreeSourceRecords;
+		}
+
+		const rawRecords = this.#host.data.getArray();
+		const indices = this.#viewIndexes;
+
+		const records = new Array(indices.length);
+
+		for (let i = 0; i < indices.length; i++) {
+			records[i] = rawRecords[indices[i]];
+		}
+
+		this.#cachedTreeSourceRecords = records;
+
+		return records;
+	};
 	getArray = (at, colnm) => {
 
 		if (!this.#cachedVisibleRecords) {
 			const records = this.#host.data.getArray();
-			this.#cachedVisibleRecords = this.#viewIndexes.map(idx => records[idx]);
+
+			this.#cachedVisibleRecords =
+				this.#viewIndexes.map(idx => records[idx]);
 		}
 
 		const visibleRecords = this.#cachedVisibleRecords;
 
 		if (at === undefined || at === null) {
-			return this.#host.data.enhanceArray(visibleRecords);
+			return visibleRecords;
 		}
 
-		if (at < 0 || at >= visibleRecords.length) return null;
+		if (at < 0 || at >= visibleRecords.length) {
+			return null;
+		}
 
-		const targetRecord = visibleRecords[at];
+		const record = visibleRecords[at];
+
 		if (colnm != null) {
 			const idx = this.#host.fields.indexOf(colnm);
-			return (idx >= 0 && targetRecord.v) ? targetRecord.v[idx] : null;
+
+			return idx >= 0
+				? record?.v?.[idx] ?? null
+				: null;
 		}
 
-		return targetRecord;
+		return record;
 	};
 
 	// 현재
@@ -98,15 +127,15 @@ export class SheetView {
 	};
 
 	refresh = () => {
-
+		this.#version++;
 		this.#cachedVisibleRecords = null;
+		this.#cachedTreeSourceRecords = null;
 
 		const rawRecords = this.#host.data.getArray();
 		const len = rawRecords.length;
 		const sheetIdx = this.#sheet.index;
 		const filterMetaIdx = NINE_TABLE.META.INDEX.FILTER;
 
-		// 1. push() 재할당 제거: 길이 len으로 1회 사전 할당
 		const buf = new Array(len);
 		let count = 0;
 
@@ -117,7 +146,6 @@ export class SheetView {
 			if (filterSlot && filterSlot[sheetIdx] === false) continue;
 			buf[count++] = i;
 		}
-		// 실제 개수로 절단 (재할당 없음)
 		buf.length = count;
 		let indices = buf;
 
@@ -140,26 +168,199 @@ export class SheetView {
 			groupingManager.setGroupMap(groupResult.groupMap);
 		}
 		else if (this.#sheet.isTree) {
+
 			const validRecords = new Array(count);
-			for (let i = 0; i < count; i++) validRecords[i] = rawRecords[indices[i]];
+
+			for (let i = 0; i < count; i++) {
+				validRecords[i] = rawRecords[indices[i]];
+			}
+
+			// 시트별 Tree 원본 데이터
+			this.#cachedTreeSourceRecords = validRecords;
 
 			const treeManager = this.#sheet.treeManager;
-			const $cell = this.#sheet.source.table.querySelector("tbody [cell-type='tree']");
 
-			const idField = $cell?.getAttribute("key-name");
-			const parentIdField = $cell?.getAttribute("parent-key-name");
-			const collapsedMap = treeManager?.collapsedMap || new Map();
+			const $cell = this.#sheet.source.table.querySelector(
+				"tbody [cell-type='tree']"
+			);
 
-			const treeResult = Tree.apply(validRecords, collapsedMap, idField, parentIdField, this.#host.fields.get());
+			const idField =
+				$cell?.getAttribute("key-name") || "id";
+
+			const parentIdField =
+				$cell?.getAttribute("parent-key-name") || "parentId";
+
+			const scopeKey =
+				this.#sheet.id ||
+				this.#sheet.dataset?.sheetId ||
+				this.#sheet.getAttribute?.("name") ||
+				"default";
+
+			const collapsedMap =
+				treeManager?.collapsedMap || new Map();
+
+			const treeResult = Tree.apply(
+				validRecords,
+				collapsedMap,
+				idField,
+				parentIdField,
+				this.#host.fields.get(),
+				scopeKey,
+				treeManager
+					? nodeId => treeManager.isCollapsed(nodeId)
+					: null
+			);
+
+			treeManager?.setTreeCacheFromApply?.(treeResult, {
+				idField,
+				parentIdField,
+				scopeKey,
+				sourceRef: validRecords,
+				validLength: treeResult.validLength
+			});
 
 			this.#treeMaxDepth = treeResult.maxDepth;
 			this.#cachedVisibleRecords = treeResult.renderItems;
 		}
 		else {
-			// 일반 시트는 refresh() 시점에 100만 개 배열을 복제하지 않음
 			this.#cachedVisibleRecords = null;
 		}
 	}
+	collapseAllTreeVisibility = () => {
+		const treeManager = this.#sheet.treeManager;
+		const roots = treeManager.getCachedRoots();
+
+		if (!roots) {
+			this.refresh();
+			return;
+		}
+
+		const scopeKey = treeManager.getScopeKey();
+
+		const items = new Array(roots.length);
+
+		for (let i = 0; i < roots.length; i++) {
+			const node = roots[i];
+
+			items[i] = {
+				type: "tree-node",
+				record: node.record,
+				nodeId: Tree.getNodeId(node.record, scopeKey),
+				depth: 0,
+				hasChildren: node.children.length > 0,
+				collapsed: node.children.length > 0
+			};
+		}
+
+		this.#cachedVisibleRecords = items;
+	};
+
+	refreshTreeVisibility = () => {
+		const treeManager = this.#sheet.treeManager;
+		const roots = treeManager?.getCachedRoots();
+
+		if (!roots) {
+			this.refresh();
+			return;
+		}
+
+		this.#cachedVisibleRecords = Tree.flatten(
+			roots,
+			treeManager.collapsedMap,
+			treeManager.getScopeKey(),
+			(nodeId) => treeManager.isCollapsed(nodeId)
+		);
+	};
+
+	toggleTreeNodeVisibility = (nodeId, collapsed) => {
+
+		const treeManager = this.#sheet.treeManager;
+
+		const node = treeManager?.getCachedNode(nodeId);
+
+		if (!node || !this.#cachedVisibleRecords) {
+			this.refreshTreeVisibility();
+			return;
+		}
+
+		const items = this.#cachedVisibleRecords;
+
+		const index = items.findIndex(
+			item => item.nodeId === nodeId
+		);
+
+		// 화면에 표시되지 않는 노드
+		if (index < 0) {
+			return;
+		}
+
+		const currentItem = items[index];
+
+		const depth = currentItem.depth;
+
+		let end = index + 1;
+
+		while (
+			end < items.length &&
+			items[end].depth > depth
+		) {
+			end++;
+		}
+
+		if (collapsed) {
+
+			// 하위 노드 제거
+			const removeCount = end - index - 1;
+
+			if (removeCount > 0) {
+				items.splice(index + 1, removeCount);
+			}
+
+		} else {
+
+			// 하위 노드 생성
+			const children = Tree.flattenChildren(
+				node,
+				treeManager.collapsedMap,
+				treeManager.getScopeKey(),
+				(nodeId) => treeManager.isCollapsed(nodeId)
+			);
+
+			if (children.length > 0) {
+
+				// 대량 spread 방지
+				const nextItems = new Array(
+					items.length + children.length
+				);
+
+				let pos = 0;
+
+				// 기존 앞부분
+				for (let i = 0; i <= index; i++) {
+					nextItems[pos++] = items[i];
+				}
+
+				// 펼쳐진 자식
+				for (let i = 0; i < children.length; i++) {
+					nextItems[pos++] = children[i];
+				}
+
+				// 기존 뒷부분
+				for (let i = index + 1; i < items.length; i++) {
+					nextItems[pos++] = items[i];
+				}
+
+				this.#cachedVisibleRecords = nextItems;
+			}
+		}
+
+		const visibleRecords = this.#cachedVisibleRecords;
+
+		visibleRecords[index] = {
+			...currentItem,
+			collapsed
+		};
+	};
 
 	setSorting = (columns) => {
 		this.#sortingColumns = columns || [];

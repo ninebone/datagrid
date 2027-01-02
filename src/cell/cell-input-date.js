@@ -19,10 +19,7 @@ class CellInputDate extends EditableCellElement
 	get displayText() {
 		return this.#target.value;
 	}
-	onEnterEdit() {
-		this.#target.focus();
-		this.#target.showPicker?.();
-	}
+
 	onRefresh = (v) => {
 
 		const d = new Date(v);
@@ -101,20 +98,33 @@ class CellInputDate extends EditableCellElement
 			super.sheet.rowManager.refresh(true);
 		}); */
 
+		/**
 		this.#target.addEventListener("change", (e) => {
-			const val = e.target.value;
-			this.value = val;
-			this.#validate(val);
+			//const val = e.target.value;
+			//this.value = val;
+			//this.#validate(val);
 
 			//this.cell.focus();
 			//this.sheet.rowManager.refresh(true);
 		});
 
+
 		this.#target.addEventListener("blur", () => {
-			this.sheet.rowManager.refresh(true);
-		});
+			//this.sheet.rowManager.refresh(true);
+		}); */
 	}
 
+	onEnterEdit() {
+		void this.#target.offsetWidth;
+		this.#target.focus();
+		try {
+			this.#target.showPicker();
+		} catch (e) {}
+	}
+	onExitEdit() {
+		this.value = this.#target.value;
+		this.#validate(this.#target.value);
+	}
 
 
 	#validate = (val) => {

@@ -26,7 +26,8 @@ class CellInputColor extends EditableCellElement
 	};
 
 	#initEvent = () => {
-		this.#btn.addEventListener("click", () => {
+		this.#btn.addEventListener("click", (e) => {
+			e.stopPropagation();
 			this.#target.click();
 		});
 
@@ -39,15 +40,17 @@ class CellInputColor extends EditableCellElement
 			this.sheet.rowManager.refresh(true);
 		}); */
 
+/**
 		this.#target.addEventListener("change", (event) => {
+
 			const val = event.target.value;
 			this.value = val;
 			this.#validate(val);
 
 			this.cell.focus();
 
-			this.sheet.rowManager.refresh(true);
-		});
+			//this.sheet.rowManager.refresh(true);
+		}); */
 	}
 
 	#renderer = () => {
@@ -60,10 +63,32 @@ class CellInputColor extends EditableCellElement
 	get displayText() {
 		return this.#target.value;
 	}
+	/**
 	onEnterEdit() {
 		this.#target.focus();
-		this.#target.click();
+		try {
+			this.#target.click();
+		} catch (e) {}
+	} */
+	onEnterEdit() {
+		void this.#target.offsetWidth;
+		this.#target.focus();
+		try {
+			this.#target.click();
+		} catch (e) {}
 	}
+	onExitEdit() {
+
+		const val = this.#target.value;
+		if (this.value !== val) {
+			this.value = val;
+		}
+		this.#validate();
+	}
+
+	onRenderer() {
+		this.onRefresh(this.value);
+	};
 	onRefresh = (v) => {
 		this.#rendererColor();
 
@@ -72,9 +97,6 @@ class CellInputColor extends EditableCellElement
 		if (this.isValid()) {
 			this.#validate();
 		}
-	};
-	onRenderer = () => {
-		this.onRefresh();
 	};
 
 	/**

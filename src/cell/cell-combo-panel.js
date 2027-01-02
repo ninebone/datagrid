@@ -20,7 +20,7 @@ export class CellComboPanel extends HTMLElement {
 		setTimeout(() => {
 			this.#sheet = this.#grd.shadowRoot.querySelector("nine-table-sheet");
 			this.#initEvents();
-		})
+		});
 	}
 
 	#initData = (formattedData) => {
@@ -46,46 +46,18 @@ export class CellComboPanel extends HTMLElement {
 
 		this.#grd.addEventListener(NINE_TABLE.EVENT.ROW_ADDED, () => {
 
+			if (formattedData.length > this.#EXPAND_ROW_COUNT) {
+				this.classList.add("expand");
+			} else {
+				this.classList.remove("expand");
+			}
+			this.classList.add("active");
+			this.style.opacity = "";
+
 			requestAnimationFrame(() => {
+				this.#applyComboColWidths();
 
-				this.style.opacity = "";
-				this.classList.add("active");
-
-				this.#sheet.querySelectorAll('colgroup col').forEach(($el, idx) => {
-					const col = parseInt($el.dataset.col, 10);
-					if (col >= 2 && $el.style.display !== "none") {
-						//this.#sheet.col.autoFit(col);
-					}
-				});
-
-
-				const bodyContainer = this.#sheet.querySelector('.ng-container-body');
-				const containerWidth = bodyContainer?.clientWidth || 0;
-
-				const visibleCols = Array.from(
-					this.#sheet.querySelectorAll('.ng-container-body colgroup col')
-				).filter(($el) => {
-					if ($el.style.display === 'none') return false;
-					if ($el.classList.contains('ng-col-spacer')) return false;
-					//if ($el.dataset.spacer || $el.getAttribute('data-col-spacer') === 'true') return false;
-					return true;
-				});
-
-				//console.log(this.#sheet.querySelector('.ng-container-body table .ng-col-spacer'));
-				//this.#sheet.querySelector('.ng-container-body table .ng-col-spacer').style.display = "none";
-				this.#sheet.querySelector('.ng-container-body table').style.display = "inline-block";
-				this.#sheet.querySelector('.ng-container-body table').style.width = `${containerWidth}px`;
-
-				if (containerWidth > 0 && visibleCols.length > 0) {
-					const equalWidth = Math.floor(containerWidth / visibleCols.length);
-					const remainder = containerWidth - equalWidth * visibleCols.length;
-
-					visibleCols.forEach(($el, i) => {
-						const w = i === visibleCols.length - 1 ? equalWidth + remainder : equalWidth;
-						$el.style.width = $el.style.minWidth = $el.style.maxWidth = `${w}px`;
-					});
-				}
-
+				// 기존 multi / single 선택 로직은 그대로 유지
 				if (this.#parent.multi) {
 					const rawVal = this.#parent.value;
 					const selectedKeys = (rawVal !== null && rawVal !== undefined && rawVal !== "")
@@ -113,14 +85,8 @@ export class CellComboPanel extends HTMLElement {
 
 					this.#selectRow(index);
 				}
-			})
-		}, {once: true});
-
-		if (formattedData.length > this.#EXPAND_ROW_COUNT) {
-			this.classList.add("expand");
-		} else {
-			this.classList.remove("expand");
-		}
+			});
+		}, { once: true });
 
 		this.#grd.data.set(formattedData);
 	};
@@ -134,6 +100,48 @@ export class CellComboPanel extends HTMLElement {
 		const spaceAbove = btnRect.top - sheetRect.top;
 
 		return spaceBelow >= spaceAbove;
+	};
+
+	#applyComboColWidths = () => {
+		const sheet = this.#sheet;
+		if (!sheet) return;
+
+		const bodyContainer = sheet.querySelector('.ng-container-body');
+		const table = bodyContainer?.querySelector('table');
+		const containerWidth = bodyContainer?.clientWidth || 0;
+		if (!table || containerWidth <= 0) return;
+
+		const visibleCols = Array.from(
+			sheet.querySelectorAll('.ng-container-body colgroup col')
+		).filter(($el) => {
+			if ($el.style.display === 'none') return false;
+			if ($el.classList.contains('ng-col-spacer')) return false;
+			if ($el.dataset.spacer || $el.getAttribute('data-col-spacer') === 'true') return false;
+			return true;
+		});
+
+		if (visibleCols.length === 0) return;
+
+		const equalWidth = Math.floor(containerWidth / visibleCols.length);
+		const remainder = containerWidth - equalWidth * visibleCols.length;
+
+		table.style.tableLayout = 'fixed';
+		table.style.width = `${containerWidth}px`;
+		table.style.minWidth = `${containerWidth}px`;
+
+		visibleCols.forEach(($el, i) => {
+			const w = i === visibleCols.length - 1 ? equalWidth + remainder : equalWidth;
+			const colIdx = Number($el.dataset.col);
+
+			if (Number.isFinite(colIdx) && typeof sheet.col?.setWidth === 'function') {
+				sheet.col.setWidth(colIdx, w);
+			}
+
+			$el.style.width = `${w}px`;
+			$el.style.minWidth = `${w}px`;
+			$el.style.maxWidth = `${w}px`;
+			$el.setAttribute('width', String(w));
+		});
 	};
 
 	#calculatePanelHeight = ($btn, isDropDown, rows) => {
@@ -251,6 +259,16 @@ export class CellComboPanel extends HTMLElement {
 	}
 
 
+	#checkRow = (index) => {
+
+		if (this.#grd.classList.contains("multi") && index >= 0) {
+			const v = this.#sheet.row.get(index, "CHK");
+
+			this.#sheet.row.setValue(index, "CHK", v === "Y" ? "N" : "Y");
+			this.#sheet.invalidate();
+		}
+	};
+
 	#onClick = (e) => {
 		const $cell = e.target.closest("th,td");
 		if (this.#grd.classList.contains("multi")) {
@@ -346,16 +364,7 @@ export class CellComboPanel extends HTMLElement {
 		}
 	}
 
-	#checkRow = (index) => {
 
-		if (this.#grd.classList.contains("multi") && index >= 0) {
-			const record = this.#sheet.view.get(index);
-
-			this.#grd.data.setValue(record.m._[NINE_TABLE.META.INDEX.ROWID], "CHK", record.CHK === "Y" ? "N" : "Y");
-
-			this.#grd.refresh();
-		}
-	};
 
 	#selectRow = (index) => {
 		if (index !== -1) {
@@ -447,7 +456,7 @@ export class CellComboPanel extends HTMLElement {
 		this.innerHTML = `
             <input type="text" name="_text" class="search-input" placeholder="Search..." />
             
-            <nine-table-simple class="combo-list" theme="simple">
+            <nine-table-simple class="combo-list" theme="simple" native-scrolling="true">
                 <table auto-fit-col="false">
                     <colgroup>
                         <col width="30" fixed="left" />
@@ -466,16 +475,16 @@ export class CellComboPanel extends HTMLElement {
                     <tbody>
                         <tr>
                             <td cell-type="checkbox" data-bind="CHK"></td>
-                            <td data-bind="tmp1" />
-                            <td data-bind="tmp2" />
-                            <td data-bind="tmp3" />
-                            <td data-bind="tmp4" />
-                            <td data-bind="tmp5" />
-                            <td data-bind="tmp6" />
-                            <td data-bind="tmp7" />
-                            <td data-bind="tmp8" />
-                            <td data-bind="tmp9" />
-                            <td data-bind="tmp10" />
+                            <td data-bind="tmp1" html="true" />
+                            <td data-bind="tmp2" html="true" />
+                            <td data-bind="tmp3" html="true" />
+                            <td data-bind="tmp4" html="true" />
+                            <td data-bind="tmp5" html="true" />
+                            <td data-bind="tmp6" html="true" />
+                            <td data-bind="tmp7" html="true" />
+                            <td data-bind="tmp8" html="true" />
+                            <td data-bind="tmp9" html="true" />
+                            <td data-bind="tmp10" html="true" />
                             <td data-bind="k" />
                         </tr>
                     </tbody>

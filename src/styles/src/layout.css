@@ -34,7 +34,7 @@ nine-table-sheets {
 cell-input, cell-input-number, cell-button, cell-input-color, cell-input-date, cell-combo {
     position: absolute;
     inset: 0;
-    padding: 2px 4px;
+    padding: clamp(1px, 3%, 4px) 4px;
     display: flex;
     align-items: center;
 
